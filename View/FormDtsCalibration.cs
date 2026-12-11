@@ -62,6 +62,8 @@ namespace FRCM.View
             this.Load += (s, e) =>
             {
                 FontSizeHelper.UpdateControlRecursive(this, FontSizeHelper.CurrentMultiplier);
+                _dgvLengthFreq?.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells);
+                _dgvAccumulation?.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells);
             };
 
             this.Shown += async (s, e) =>
@@ -73,67 +75,84 @@ namespace FRCM.View
         private void InitializeComponent()
         {
             this.SuspendLayout();
+            this.AutoScaleDimensions = new SizeF(96F, 96F);
+            this.AutoScaleMode = AutoScaleMode.Dpi;
+
+            float scalingFactor = this.DeviceDpi / 96f;
+
             this.Text = "DTS Hardware Configuration";
-            this.Size = new Size(820, 520);
-            this.MinimumSize = new Size(760, 480);
+            this.Size = new Size((int)(860 * scalingFactor), (int)(560 * scalingFactor));
+            this.MinimumSize = new Size((int)(780 * scalingFactor), (int)(500 * scalingFactor));
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = SystemColors.Control;
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-            this.MaximizeBox = false;
+            this.MaximizeBox = true;
+            this.WindowState = FormWindowState.Maximized;
             this.ResumeLayout(false);
         }
 
         private void InitializeLayout()
         {
+            float scalingFactor = this.DeviceDpi / 96f;
+            float fontScaling = FontSizeHelper.GetAutoScaling(this);
+
             var mainContainer = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 4,
-                Padding = new Padding(12),
+                RowCount = 3,
+                Padding = new Padding((int)(12 * scalingFactor)),
                 BackColor = SystemColors.Control
             };
 
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Absolute, 70F));  // Channel checkboxes
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F)); // Tables (length/frequency & accumulation)
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));  // Buttons row
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // Channel checkboxes
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));  // Tables (length/frequency & accumulation)
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // Buttons row
             mainContainer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
             // ----------------------------------------------------
             // SECTION 1: Channel Checkboxes (Channels 1 to 8)
             // ----------------------------------------------------
-            var channelGroupPanel = new Panel
+            var channelGroupPanel = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                Margin = new Padding(0, 0, 0, 6)
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0, 0, 0, (int)(8 * scalingFactor))
             };
+            channelGroupPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            channelGroupPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            channelGroupPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var lblChannelTitle = new Label
             {
                 Text = "Channel",
                 ForeColor = Color.FromArgb(200, 60, 40),
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                Location = new Point(4, 2),
-                AutoSize = true
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold),
+                AutoSize = true,
+                Margin = new Padding((int)(2 * scalingFactor), 0, 0, (int)(4 * scalingFactor))
             };
-            channelGroupPanel.Controls.Add(lblChannelTitle);
+            channelGroupPanel.Controls.Add(lblChannelTitle, 0, 0);
 
             var channelRowLayout = new TableLayoutPanel
             {
-                Location = new Point(4, 24),
-                Height = 42,
-                Width = 480,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = ChannelCount,
                 RowCount = 2,
-                Margin = new Padding(0)
+                Margin = new Padding(0),
+                Padding = new Padding(0, 0, 0, (int)(2 * scalingFactor))
             };
 
+            int chColMinWidth = (int)(56 * scalingFactor);
             for (int i = 0; i < ChannelCount; i++)
             {
-                channelRowLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / ChannelCount));
+                channelRowLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, chColMinWidth));
             }
-            channelRowLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18F));
-            channelRowLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+            channelRowLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            channelRowLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             for (int i = 0; i < ChannelCount; i++)
             {
@@ -142,16 +161,21 @@ namespace FRCM.View
                 {
                     Text = chNum.ToString(),
                     TextAlign = ContentAlignment.MiddleCenter,
-                    Dock = DockStyle.Fill,
-                    Font = new Font("Segoe UI", 8.5F, FontStyle.Regular)
+                    AutoSize = true,
+                    Anchor = AnchorStyles.None,
+                    Font = new Font("Segoe UI", 9F * fontScaling, FontStyle.Regular),
+                    Margin = new Padding(0, (int)(2 * scalingFactor), 0, (int)(2 * scalingFactor))
                 };
                 channelRowLayout.Controls.Add(lblNum, i, 0);
 
                 var chk = new CheckBox
                 {
-                    Dock = DockStyle.Fill,
+                    AutoSize = true,
+                    Anchor = AnchorStyles.None,
                     CheckAlign = ContentAlignment.MiddleCenter,
+                    Text = string.Empty,
                     Checked = (chNum <= 3),
+                    Margin = new Padding((int)(4 * scalingFactor)),
                     Tag = chNum
                 };
                 chk.CheckedChanged += (s, e) => RecalculateFrequencyAndAccumulation();
@@ -159,7 +183,7 @@ namespace FRCM.View
                 channelRowLayout.Controls.Add(chk, i, 1);
             }
 
-            channelGroupPanel.Controls.Add(channelRowLayout);
+            channelGroupPanel.Controls.Add(channelRowLayout, 0, 1);
             mainContainer.Controls.Add(channelGroupPanel, 0, 0);
 
             // ----------------------------------------------------
@@ -177,21 +201,33 @@ namespace FRCM.View
             tablesLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             // Left Grid Box: length/frequency
-            var pnlLeft = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+            var pnlLeft = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding(0, 0, (int)(6 * scalingFactor), 0),
+                Margin = new Padding(0)
+            };
+            pnlLeft.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            pnlLeft.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pnlLeft.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
             var lblLeft = new Label
             {
                 Text = "length/frequency",
                 ForeColor = Color.FromArgb(200, 60, 40),
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                Dock = DockStyle.Top,
-                Height = 24
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold),
+                AutoSize = true,
+                Margin = new Padding((int)(2 * scalingFactor), 0, 0, (int)(4 * scalingFactor))
             };
             _dgvLengthFreq = CreateStyledGrid();
             _dgvLengthFreq.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "",
                 Name = "ColChannel",
-                Width = 65,
+                Width = (int)(75 * scalingFactor),
+                MinimumWidth = (int)(65 * scalingFactor),
                 ReadOnly = true,
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
@@ -200,6 +236,7 @@ namespace FRCM.View
                 HeaderText = "Cable length",
                 Name = "ColCableLength",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                MinimumWidth = (int)(100 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _dgvLengthFreq.Columns.Add(new DataGridViewTextBoxColumn
@@ -207,6 +244,7 @@ namespace FRCM.View
                 HeaderText = "Frequency(Hz)",
                 Name = "ColFrequency",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                MinimumWidth = (int)(110 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
 
@@ -221,26 +259,38 @@ namespace FRCM.View
                 }
             };
 
-            pnlLeft.Controls.Add(_dgvLengthFreq);
-            pnlLeft.Controls.Add(lblLeft);
+            pnlLeft.Controls.Add(lblLeft, 0, 0);
+            pnlLeft.Controls.Add(_dgvLengthFreq, 0, 1);
             tablesLayout.Controls.Add(pnlLeft, 0, 0);
 
             // Right Grid Box: Accumulation times
-            var pnlRight = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+            var pnlRight = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding((int)(6 * scalingFactor), 0, 0, 0),
+                Margin = new Padding(0)
+            };
+            pnlRight.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            pnlRight.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pnlRight.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
             var lblRight = new Label
             {
                 Text = "Accumulation times",
                 ForeColor = Color.FromArgb(200, 60, 40),
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                Dock = DockStyle.Top,
-                Height = 24
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold),
+                AutoSize = true,
+                Margin = new Padding((int)(2 * scalingFactor), 0, 0, (int)(4 * scalingFactor))
             };
             _dgvAccumulation = CreateStyledGrid();
             _dgvAccumulation.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "",
                 Name = "ColChannelAcc",
-                Width = 65,
+                Width = (int)(75 * scalingFactor),
+                MinimumWidth = (int)(65 * scalingFactor),
                 ReadOnly = true,
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
@@ -257,6 +307,7 @@ namespace FRCM.View
                 HeaderText = "Calculating time(s) ▼",
                 Name = "ColCalcTime",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                MinimumWidth = (int)(160 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
 
@@ -270,8 +321,8 @@ namespace FRCM.View
                 }
             };
 
-            pnlRight.Controls.Add(_dgvAccumulation);
-            pnlRight.Controls.Add(lblRight);
+            pnlRight.Controls.Add(lblRight, 0, 0);
+            pnlRight.Controls.Add(_dgvAccumulation, 0, 1);
             tablesLayout.Controls.Add(pnlRight, 1, 0);
 
             mainContainer.Controls.Add(tablesLayout, 0, 1);
@@ -293,22 +344,26 @@ namespace FRCM.View
             var buttonPanel = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
                 RowCount = 1,
-                Margin = new Padding(0, 8, 0, 0)
+                Margin = new Padding(0, (int)(10 * scalingFactor), 0, 0)
             };
-            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
+            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
-            buttonPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            buttonPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _btnRead = new Button
             {
                 Text = "Read",
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 9.5F),
+                AutoSize = true,
+                MinimumSize = new Size((int)(115 * scalingFactor), (int)(36 * scalingFactor)),
+                Padding = new Padding((int)(12 * scalingFactor), (int)(4 * scalingFactor), (int)(12 * scalingFactor), (int)(4 * scalingFactor)),
+                Font = new Font("Segoe UI", 9.5F * fontScaling),
                 UseVisualStyleBackColor = true,
-                Height = 34
+                Margin = new Padding(0)
             };
             _btnRead.Click += async (s, e) => await BtnRead_Click();
             buttonPanel.Controls.Add(_btnRead, 0, 0);
@@ -316,10 +371,12 @@ namespace FRCM.View
             _btnSetup = new Button
             {
                 Text = "Setup",
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 9.5F),
+                AutoSize = true,
+                MinimumSize = new Size((int)(115 * scalingFactor), (int)(36 * scalingFactor)),
+                Padding = new Padding((int)(12 * scalingFactor), (int)(4 * scalingFactor), (int)(12 * scalingFactor), (int)(4 * scalingFactor)),
+                Font = new Font("Segoe UI", 9.5F * fontScaling),
                 UseVisualStyleBackColor = true,
-                Height = 34
+                Margin = new Padding(0)
             };
             _btnSetup.Click += async (s, e) => await BtnSetup_Click();
             buttonPanel.Controls.Add(_btnSetup, 2, 0);
@@ -331,6 +388,11 @@ namespace FRCM.View
 
         private DataGridView CreateStyledGrid()
         {
+            float scalingFactor = this.DeviceDpi / 96f;
+            float fontScaling = FontSizeHelper.GetAutoScaling(this);
+            int scaledHeaderHeight = Math.Max(36, (int)(40 * scalingFactor));
+            int scaledRowHeight = Math.Max(26, (int)(28 * scalingFactor));
+
             var grid = new DataGridView
             {
                 Dock = DockStyle.Fill,
@@ -338,23 +400,28 @@ namespace FRCM.View
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
                 RowHeadersVisible = false,
+                ColumnHeadersVisible = true,
                 BackgroundColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle,
                 GridColor = Color.LightGray,
                 SelectionMode = DataGridViewSelectionMode.CellSelect,
                 MultiSelect = false,
-                EnableHeadersVisualStyles = true,
-                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
-                RowTemplate = { Height = 26 }
+                EnableHeadersVisualStyles = false,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
+                RowTemplate = { Height = scaledRowHeight, MinimumHeight = scaledRowHeight },
+                ColumnHeadersHeight = scaledHeaderHeight,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing
             };
 
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F * fontScaling, FontStyle.Bold);
             grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            grid.ColumnHeadersDefaultCellStyle.BackColor = SystemColors.ControlLight;
-            grid.ColumnHeadersHeight = 30;
-            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 238, 242);
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.Black;
+            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding((int)(4 * scalingFactor));
+            grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
 
-            grid.DefaultCellStyle.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+            grid.DefaultCellStyle.Font = new Font("Segoe UI", 9F * fontScaling, FontStyle.Regular);
+            grid.DefaultCellStyle.Padding = new Padding((int)(3 * scalingFactor));
             grid.DefaultCellStyle.SelectionBackColor = SystemColors.Highlight;
             grid.DefaultCellStyle.SelectionForeColor = Color.White;
 

@@ -91,6 +91,10 @@ namespace FRCM.View
             this.Load += (s, e) =>
             {
                 FontSizeHelper.UpdateControlRecursive(this, FontSizeHelper.CurrentMultiplier);
+                if (_dgvCoefficients != null)
+                {
+                    _dgvCoefficients.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells);
+                }
             };
 
             this.Shown += async (s, e) =>
@@ -103,30 +107,41 @@ namespace FRCM.View
         private void InitializeComponent()
         {
             this.SuspendLayout();
+            this.AutoScaleDimensions = new SizeF(96F, 96F);
+            this.AutoScaleMode = AutoScaleMode.Dpi;
+
+            float scalingFactor = this.DeviceDpi / 96f;
+
             this.Text = "Temperature correction";
-            this.Size = new Size(950, 680);
-            this.MinimumSize = new Size(820, 580);
+            this.Size = new Size((int)(980 * scalingFactor), (int)(700 * scalingFactor));
+            this.MinimumSize = new Size((int)(880 * scalingFactor), (int)(600 * scalingFactor));
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = System.Drawing.Color.FromArgb(240, 240, 240);
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
             this.MaximizeBox = true;
+            this.WindowState = FormWindowState.Maximized;
             this.ResumeLayout(false);
         }
 
         private void InitializeLayout()
         {
+            float scalingFactor = this.DeviceDpi / 96f;
+            float fontScaling = FontSizeHelper.GetAutoScaling(this);
+            int scaledHeaderHeight = Math.Max(38, (int)(42 * scalingFactor));
+            int scaledRowHeight = Math.Max(26, (int)(28 * scalingFactor));
+
             var mainContainer = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 RowCount = 3,
-                Padding = new Padding(12),
+                Padding = new Padding((int)(12 * scalingFactor)),
                 BackColor = System.Drawing.Color.FromArgb(240, 240, 240)
             };
 
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Absolute, 160F)); // Top configuration & inputs panel
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // Channel selector bar
-            mainContainer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F)); // Graph region
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.AutoSize));        // Top configuration & inputs panel
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.AutoSize));        // Channel selector bar
+            mainContainer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));   // Graph region
             mainContainer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
             // ====================================================================
@@ -135,18 +150,21 @@ namespace FRCM.View
             var topPanel = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 2,
                 RowCount = 1,
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = new Padding(0, 0, 0, (int)(8 * scalingFactor))
             };
-            topPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68F)); // Table
-            topPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32F)); // Inputs & Buttons
-            topPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            topPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); // Table fills remaining space
+            topPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Inputs & Buttons take exact required width
+            topPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // 1.1 Left Side: DataGridView Table
             var pnlTable = new Panel
             {
                 Dock = DockStyle.Fill,
+                MinimumSize = new Size((int)(460 * scalingFactor), (int)(160 * scalingFactor)),
                 Padding = new Padding(0),
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = System.Drawing.Color.White
@@ -159,25 +177,30 @@ namespace FRCM.View
                 AllowUserToDeleteRows = true,
                 AllowUserToResizeRows = false,
                 RowHeadersVisible = false,
+                ColumnHeadersVisible = true,
                 BackgroundColor = System.Drawing.Color.White,
                 BorderStyle = BorderStyle.None,
                 GridColor = System.Drawing.Color.FromArgb(225, 225, 225),
                 SelectionMode = DataGridViewSelectionMode.CellSelect,
                 MultiSelect = false,
-                EnableHeadersVisualStyles = true,
-                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
-                RowTemplate = { Height = 24 }
+                EnableHeadersVisualStyles = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
+                RowTemplate = { Height = scaledRowHeight, MinimumHeight = scaledRowHeight },
+                ColumnHeadersHeight = scaledHeaderHeight,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing
             };
 
-            _dgvCoefficients.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
+            _dgvCoefficients.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F * fontScaling, FontStyle.Bold);
             _dgvCoefficients.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            _dgvCoefficients.ColumnHeadersDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(245, 245, 245);
+            _dgvCoefficients.ColumnHeadersDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(235, 238, 242);
             _dgvCoefficients.ColumnHeadersDefaultCellStyle.ForeColor = System.Drawing.Color.Black;
-            _dgvCoefficients.ColumnHeadersHeight = 28;
-            _dgvCoefficients.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            _dgvCoefficients.ColumnHeadersDefaultCellStyle.Padding = new Padding((int)(4 * scalingFactor));
+            _dgvCoefficients.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
 
-            _dgvCoefficients.DefaultCellStyle.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+            _dgvCoefficients.DefaultCellStyle.Font = new Font("Segoe UI", 8.5F * fontScaling, FontStyle.Regular);
             _dgvCoefficients.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            _dgvCoefficients.DefaultCellStyle.Padding = new Padding((int)(3 * scalingFactor));
             _dgvCoefficients.DefaultCellStyle.BackColor = System.Drawing.Color.White;
             _dgvCoefficients.DefaultCellStyle.ForeColor = System.Drawing.Color.Black;
             _dgvCoefficients.DefaultCellStyle.SelectionBackColor = System.Drawing.Color.FromArgb(235, 242, 250);
@@ -187,35 +210,40 @@ namespace FRCM.View
             {
                 HeaderText = "position",
                 Name = "ColPosition",
-                Width = 85,
+                FillWeight = 16,
+                MinimumWidth = (int)(75 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _dgvCoefficients.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "coefficient A",
                 Name = "ColCoeffA",
-                Width = 145,
+                FillWeight = 23,
+                MinimumWidth = (int)(120 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _dgvCoefficients.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "coefficient B",
                 Name = "ColCoeffB",
-                Width = 145,
+                FillWeight = 23,
+                MinimumWidth = (int)(120 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _dgvCoefficients.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "temp",
                 Name = "ColTemp",
-                Width = 75,
+                FillWeight = 14,
+                MinimumWidth = (int)(65 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _dgvCoefficients.Columns.Add(new DataGridViewTextBoxColumn
             {
                 HeaderText = "Reserve coefficient",
                 Name = "ColReserve",
-                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                FillWeight = 24,
+                MinimumWidth = (int)(135 * scalingFactor),
                 DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
 
@@ -223,7 +251,7 @@ namespace FRCM.View
             var dgvContextMenu = new ContextMenuStrip();
             var deleteMenuItem = new ToolStripMenuItem("Delete the selected position")
             {
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = new Font("Segoe UI", 9F * fontScaling, FontStyle.Regular)
             };
             int contextMenuTargetRow = -1;
 
@@ -262,33 +290,66 @@ namespace FRCM.View
             pnlTable.Controls.Add(_dgvCoefficients);
             topPanel.Controls.Add(pnlTable, 0, 0);
 
-            // 1.2 Right Side: Inputs & Buttons Panel
-            var pnlInputs = new Panel
+            // 1.2 Right Side: Inputs & Buttons Panel (DPI-safe TableLayoutPanel, matching LoginPopup pattern)
+            var pnlInputs = new TableLayoutPanel
             {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
-                Padding = new Padding(12, 4, 4, 4),
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding((int)(12 * scalingFactor), 0, 0, 0),
                 BackColor = System.Drawing.Color.FromArgb(240, 240, 240)
             };
+            pnlInputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pnlInputs.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pnlInputs.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var inputsBorderPanel = new Panel
             {
-                Dock = DockStyle.Top,
-                Height = 65,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Padding = new Padding((int)(10 * scalingFactor)),
                 BorderStyle = BorderStyle.FixedSingle,
-                BackColor = System.Drawing.Color.Transparent
+                BackColor = System.Drawing.Color.FromArgb(248, 249, 250)
             };
+
+            var inputsGrid = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 3,
+                RowCount = 2
+            };
+            inputsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            inputsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            inputsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            inputsGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            inputsGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var inputLabelFont = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Regular);
+            var inputBoxFont = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Regular);
 
             var lblPosition = new Label
             {
                 Text = "position",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                Location = new Point(8, 8),
-                AutoSize = true
+                Font = inputLabelFont,
+                ForeColor = System.Drawing.Color.Black,
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0, (int)(6 * scalingFactor), (int)(8 * scalingFactor), (int)(6 * scalingFactor))
             };
             _numPosition = new NumericUpDown
             {
-                Location = new Point(60, 6),
-                Width = 62,
+                Font = inputBoxFont,
+                BackColor = System.Drawing.Color.White,
+                ForeColor = System.Drawing.Color.Black,
+                MinimumSize = new Size((int)(115 * scalingFactor), (int)(28 * scalingFactor)),
+                Width = (int)(115 * scalingFactor),
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, (int)(4 * scalingFactor), (int)(10 * scalingFactor), (int)(4 * scalingFactor)),
                 Minimum = 0,
                 Maximum = 50000,
                 DecimalPlaces = 0,
@@ -304,14 +365,21 @@ namespace FRCM.View
             var lblTemp = new Label
             {
                 Text = "temp",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                Location = new Point(128, 8),
-                AutoSize = true
+                Font = inputLabelFont,
+                ForeColor = System.Drawing.Color.Black,
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0, (int)(6 * scalingFactor), (int)(8 * scalingFactor), (int)(6 * scalingFactor))
             };
             _numTemp = new NumericUpDown
             {
-                Location = new Point(168, 6),
-                Width = 58,
+                Font = inputBoxFont,
+                BackColor = System.Drawing.Color.White,
+                ForeColor = System.Drawing.Color.Black,
+                MinimumSize = new Size((int)(115 * scalingFactor), (int)(28 * scalingFactor)),
+                Width = (int)(115 * scalingFactor),
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, (int)(4 * scalingFactor), (int)(10 * scalingFactor), (int)(4 * scalingFactor)),
                 Minimum = -50,
                 Maximum = 300,
                 DecimalPlaces = 0,
@@ -327,34 +395,45 @@ namespace FRCM.View
             _btnAdd = new Button
             {
                 Text = "Add",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                Location = new Point(232, 5),
-                Size = new Size(54, 25),
-                UseVisualStyleBackColor = true
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Regular),
+                AutoSize = true,
+                MinimumSize = new Size((int)(82 * scalingFactor), (int)(34 * scalingFactor)),
+                Padding = new Padding((int)(12 * scalingFactor), (int)(4 * scalingFactor), (int)(12 * scalingFactor), (int)(4 * scalingFactor)),
+                Margin = new Padding((int)(4 * scalingFactor), 0, 0, 0),
+                Anchor = AnchorStyles.None,
+                UseVisualStyleBackColor = true,
+                Cursor = Cursors.Hand
             };
             _btnAdd.Click += (s, e) => BtnAdd_Click();
 
-            inputsBorderPanel.Controls.Add(lblPosition);
-            inputsBorderPanel.Controls.Add(_numPosition);
-            inputsBorderPanel.Controls.Add(lblTemp);
-            inputsBorderPanel.Controls.Add(_numTemp);
-            inputsBorderPanel.Controls.Add(_btnAdd);
+            inputsGrid.Controls.Add(lblPosition, 0, 0);
+            inputsGrid.Controls.Add(_numPosition, 1, 0);
+            inputsGrid.Controls.Add(_btnAdd, 2, 0);
+            inputsGrid.SetRowSpan(_btnAdd, 2);
+            inputsGrid.Controls.Add(lblTemp, 0, 1);
+            inputsGrid.Controls.Add(_numTemp, 1, 1);
+
+            inputsBorderPanel.Controls.Add(inputsGrid);
 
             _btnCorrect = new Button
             {
                 Text = "Correct",
-                Font = new Font("Segoe UI", 10F, FontStyle.Regular),
-                Location = new Point(40, 80),
-                Size = new Size(210, 36),
+                Font = new Font("Segoe UI", 10F * fontScaling, FontStyle.Regular),
+                AutoSize = true,
+                MinimumSize = new Size((int)(220 * scalingFactor), (int)(38 * scalingFactor)),
+                Padding = new Padding((int)(14 * scalingFactor), (int)(6 * scalingFactor), (int)(14 * scalingFactor), (int)(6 * scalingFactor)),
+                Margin = new Padding(0, (int)(10 * scalingFactor), 0, 0),
+                Anchor = AnchorStyles.None,
                 BackColor = System.Drawing.Color.FromArgb(215, 228, 242),
+                ForeColor = System.Drawing.Color.Black,
                 FlatStyle = FlatStyle.Standard,
                 UseVisualStyleBackColor = false,
                 Cursor = Cursors.Hand
             };
             _btnCorrect.Click += async (s, e) => await BtnCorrect_Click();
 
-            pnlInputs.Controls.Add(inputsBorderPanel);
-            pnlInputs.Controls.Add(_btnCorrect);
+            pnlInputs.Controls.Add(inputsBorderPanel, 0, 0);
+            pnlInputs.Controls.Add(_btnCorrect, 0, 1);
             topPanel.Controls.Add(pnlInputs, 1, 0);
 
             mainContainer.Controls.Add(topPanel, 0, 0);
@@ -362,20 +441,36 @@ namespace FRCM.View
             // ====================================================================
             // SECTION 2: CHANNEL SELECTOR (e.g. CH1 Dropdown)
             // ====================================================================
-            var channelBar = new Panel
+            var channelBar = new FlowLayoutPanel
             {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
-                Padding = new Padding(4, 2, 4, 2),
+                WrapContents = false,
+                Padding = new Padding((int)(2 * scalingFactor), (int)(4 * scalingFactor), (int)(2 * scalingFactor), (int)(6 * scalingFactor)),
+                Margin = new Padding(0),
                 BackColor = System.Drawing.Color.FromArgb(240, 240, 240)
+            };
+
+            var lblChannel = new Label
+            {
+                Text = "Channel:",
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold),
+                ForeColor = System.Drawing.Color.Black,
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, (int)(5 * scalingFactor), (int)(8 * scalingFactor), 0)
             };
 
             _cboChannel = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                Font = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold),
                 ForeColor = System.Drawing.Color.FromArgb(180, 40, 20),
-                Location = new Point(8, 4),
-                Width = 85
+                BackColor = System.Drawing.Color.White,
+                MinimumSize = new Size((int)(105 * scalingFactor), (int)(30 * scalingFactor)),
+                Width = (int)(105 * scalingFactor),
+                Margin = new Padding(0)
             };
 
             for (int i = 1; i <= TotalChannels; i++)
@@ -391,6 +486,7 @@ namespace FRCM.View
                 UpdatePlotForSelectedChannel();
             };
 
+            channelBar.Controls.Add(lblChannel);
             channelBar.Controls.Add(_cboChannel);
             mainContainer.Controls.Add(channelBar, 0, 1);
 
@@ -417,6 +513,24 @@ namespace FRCM.View
             this.Controls.Add(mainContainer);
         }
 
+        private void ApplyPlotAxisStyling()
+        {
+            float scalingFactor = this.DeviceDpi / 96f;
+
+            var xLabelStyle = _formsPlot.Plot.Axes.Bottom.Label;
+            xLabelStyle.Text = "Distance (m)";
+            xLabelStyle.FontSize = 12 * scalingFactor;
+            xLabelStyle.Bold = true;
+
+            var yLabelStyle = _formsPlot.Plot.Axes.Left.Label;
+            yLabelStyle.Text = "Temperature (°C)";
+            yLabelStyle.FontSize = 12 * scalingFactor;
+            yLabelStyle.Bold = true;
+
+            _formsPlot.Plot.Axes.Bottom.TickLabelStyle.FontSize = 10 * scalingFactor;
+            _formsPlot.Plot.Axes.Left.TickLabelStyle.FontSize = 10 * scalingFactor;
+        }
+
         private void SetupPlot()
         {
             _formsPlot.Plot.Clear();
@@ -425,8 +539,7 @@ namespace FRCM.View
             _formsPlot.Plot.Axes.SetLimitsX(0, 7000);
             _formsPlot.Plot.Axes.SetLimitsY(0, 100);
 
-            _formsPlot.Plot.XLabel("Distance (m)");
-            _formsPlot.Plot.YLabel("Temperature (°C)");
+            ApplyPlotAxisStyling();
 
             _formsPlot.Plot.Grid.MajorLineColor = ScottPlot.Color.FromHex("#D0DDF0");
             _formsPlot.Plot.Grid.MajorLineWidth = 1;
@@ -588,8 +701,7 @@ namespace FRCM.View
             _formsPlot.Plot.Axes.SetLimitsX(0, axisLimitX);
             _formsPlot.Plot.Axes.SetLimitsY(0, 100);
 
-            _formsPlot.Plot.XLabel("Distance (m)");
-            _formsPlot.Plot.YLabel("Temperature (°C)");
+            ApplyPlotAxisStyling();
             _formsPlot.Plot.Grid.MajorLineColor = ScottPlot.Color.FromHex("#D0DDF0");
 
             _formsPlot.Refresh();

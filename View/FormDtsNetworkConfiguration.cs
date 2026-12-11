@@ -78,134 +78,273 @@ namespace FRCM.View
         private void InitializeComponent()
         {
             this.SuspendLayout();
+            this.AutoScaleDimensions = new SizeF(96F, 96F);
+            this.AutoScaleMode = AutoScaleMode.Dpi;
+
+            float scalingFactor = this.DeviceDpi / 96f;
+
             this.Text = "IP configuration of DTS";
-            this.Size = new Size(470, 385);
-            this.MinimumSize = new Size(470, 385);
-            this.MaximumSize = new Size(470, 385);
+            this.Size = new Size((int)(620 * scalingFactor), (int)(480 * scalingFactor));
+            this.MinimumSize = new Size((int)(520 * scalingFactor), (int)(420 * scalingFactor));
             this.StartPosition = FormStartPosition.CenterParent;
-            this.BackColor = SystemColors.Control;
+            this.BackColor = Color.FromArgb(240, 242, 245);
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-            this.FormBorderStyle = FormBorderStyle.FixedSingle;
-            this.MaximizeBox = false;
+            this.FormBorderStyle = FormBorderStyle.Sizable;
+            this.MaximizeBox = true;
+            this.WindowState = FormWindowState.Maximized;
             this.MinimizeBox = true;
             this.ResumeLayout(false);
         }
 
         private void InitializeLayout()
         {
-            // Labels and Inputs
+            float scalingFactor = this.DeviceDpi / 96f;
+            float fontScaling = FontSizeHelper.GetAutoScaling(this);
+            var labelFont = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Regular);
+            var boldLabelFont = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Bold);
+            var inputFont = new Font("Segoe UI", 9.5F * fontScaling, FontStyle.Regular);
+
+            var cardPanel = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Anchor = AnchorStyles.None,
+                MinimumSize = new Size((int)(540 * scalingFactor), 0),
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.White,
+                Padding = new Padding((int)(28 * scalingFactor), (int)(22 * scalingFactor), (int)(28 * scalingFactor), (int)(20 * scalingFactor))
+            };
+
+            var mainPanel = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 6,
+                BackColor = Color.White
+            };
+            mainPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));                              // Row 0: Card title
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, (int)(14 * scalingFactor)));  // Row 1: Divider 1
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));                              // Row 2: Form fields
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));                              // Row 3: Action buttons
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, (int)(14 * scalingFactor)));  // Row 4: Divider 2
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));                              // Row 5: Device info box
+
+            // ----------------------------------------------------
+            // SECTION 0: Card Title
+            // ----------------------------------------------------
+            var lblTitle = new Label
+            {
+                Text = "DTS Network & MAC Configuration",
+                Font = new Font("Segoe UI", 12.5F * fontScaling, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 80, 150),
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, (int)(4 * scalingFactor))
+            };
+            mainPanel.Controls.Add(lblTitle, 0, 0);
+
+            var divider1 = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Height = 1,
+                BackColor = Color.FromArgb(220, 224, 230),
+                Margin = new Padding(0, (int)(6 * scalingFactor), 0, (int)(6 * scalingFactor))
+            };
+            mainPanel.Controls.Add(divider1, 0, 1);
+
+            // ----------------------------------------------------
+            // SECTION 1: Network & MAC Fields
+            // ----------------------------------------------------
+            var formGrid = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 5,
+                Margin = new Padding(0, (int)(4 * scalingFactor), 0, 0)
+            };
+            formGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            formGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            for (int i = 0; i < 5; i++)
+                formGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var labelMargin = new Padding(0, (int)(7 * scalingFactor), (int)(12 * scalingFactor), (int)(7 * scalingFactor));
+            var inputMargin = new Padding(0, (int)(5 * scalingFactor), 0, (int)(5 * scalingFactor));
+            var inputMinSize = new Size((int)(300 * scalingFactor), (int)(28 * scalingFactor));
+
             var lblIp = new Label
             {
                 Text = "IP:",
-                Location = new Point(35, 32),
-                Size = new Size(100, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = labelMargin,
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
-
             txtIp = new TextBox
             {
-                Location = new Point(142, 32),
-                Size = new Size(185, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = inputMinSize,
+                Margin = inputMargin,
                 Text = "192.168.24.11",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
 
             var lblSubnetMask = new Label
             {
                 Text = "Subnet mask:",
-                Location = new Point(25, 68),
-                Size = new Size(110, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = labelMargin,
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
-
             txtSubnetMask = new TextBox
             {
-                Location = new Point(142, 68),
-                Size = new Size(185, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = inputMinSize,
+                Margin = inputMargin,
                 Text = "255.255.255.0",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
 
             var lblGateway = new Label
             {
                 Text = "Gateway:",
-                Location = new Point(35, 104),
-                Size = new Size(100, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = labelMargin,
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
-
             txtGateway = new TextBox
             {
-                Location = new Point(142, 104),
-                Size = new Size(185, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = inputMinSize,
+                Margin = inputMargin,
                 Text = "192.168.24.1",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
 
             var lblFirstMac = new Label
             {
                 Text = "First MAC:",
-                Location = new Point(35, 140),
-                Size = new Size(100, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = labelMargin,
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
+
+            var firstMacRow = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 3,
+                RowCount = 1,
+                Margin = inputMargin
+            };
+            firstMacRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            firstMacRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            firstMacRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            firstMacRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             txtFirstMac = new TextBox
             {
-                Location = new Point(142, 140),
-                Size = new Size(58, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size((int)(80 * scalingFactor), (int)(28 * scalingFactor)),
+                Margin = new Padding(0, 0, (int)(12 * scalingFactor), 0),
                 Text = "B4",
                 MaxLength = 4,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
 
             var lblTable = new Label
             {
                 Text = "Table:",
-                Location = new Point(210, 140),
-                Size = new Size(50, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0, (int)(4 * scalingFactor), (int)(8 * scalingFactor), 0),
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
 
             cboTable = new ComboBox
             {
-                Location = new Point(265, 140),
-                Size = new Size(62, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size((int)(85 * scalingFactor), (int)(28 * scalingFactor)),
+                Margin = new Padding(0),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
             cboTable.Items.AddRange(new object[] { "1", "2", "3", "4", "5", "6", "7", "8" });
             cboTable.SelectedItem = "2";
 
+            firstMacRow.Controls.Add(txtFirstMac, 0, 0);
+            firstMacRow.Controls.Add(lblTable, 1, 0);
+            firstMacRow.Controls.Add(cboTable, 2, 0);
+
             var lblMac = new Label
             {
                 Text = "MAC:",
-                Location = new Point(35, 176),
-                Size = new Size(100, 23),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = labelMargin,
+                Font = boldLabelFont,
+                ForeColor = Color.FromArgb(50, 50, 50)
             };
-
             txtMac = new TextBox
             {
-                Location = new Point(142, 176),
-                Size = new Size(205, 23),
+                Dock = DockStyle.Fill,
+                MinimumSize = inputMinSize,
+                Margin = inputMargin,
                 Text = "B4 - C0 - A8 - 18 - 01 - C2",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+                Font = inputFont
             };
 
-            // Action Buttons
+            formGrid.Controls.Add(lblIp, 0, 0);
+            formGrid.Controls.Add(txtIp, 1, 0);
+            formGrid.Controls.Add(lblSubnetMask, 0, 1);
+            formGrid.Controls.Add(txtSubnetMask, 1, 1);
+            formGrid.Controls.Add(lblGateway, 0, 2);
+            formGrid.Controls.Add(txtGateway, 1, 2);
+            formGrid.Controls.Add(lblFirstMac, 0, 3);
+            formGrid.Controls.Add(firstMacRow, 1, 3);
+            formGrid.Controls.Add(lblMac, 0, 4);
+            formGrid.Controls.Add(txtMac, 1, 4);
+
+            // ----------------------------------------------------
+            // SECTION 2: Action Buttons (Read & Write) aligned cleanly across input width
+            // ----------------------------------------------------
+            var buttonPanel = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, (int)(16 * scalingFactor), 0, (int)(6 * scalingFactor))
+            };
+            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            buttonPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var btnPadding = new Padding((int)(12 * scalingFactor), (int)(5 * scalingFactor), (int)(12 * scalingFactor), (int)(5 * scalingFactor));
+            var btnMinSize = new Size((int)(165 * scalingFactor), (int)(36 * scalingFactor));
+
             btnReadInformation = new Button
             {
                 Text = "Read information",
-                Location = new Point(85, 222),
-                Size = new Size(130, 28),
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                MinimumSize = btnMinSize,
+                Padding = btnPadding,
+                Margin = new Padding(0, 0, (int)(8 * scalingFactor), 0),
+                Font = labelFont,
                 UseVisualStyleBackColor = true,
                 Cursor = Cursors.Hand
             };
@@ -213,61 +352,108 @@ namespace FRCM.View
             btnWriteParameters = new Button
             {
                 Text = "Write parameters",
-                Location = new Point(238, 222),
-                Size = new Size(130, 28),
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                MinimumSize = btnMinSize,
+                Padding = btnPadding,
+                Margin = new Padding((int)(8 * scalingFactor), 0, 0, 0),
+                Font = labelFont,
                 UseVisualStyleBackColor = true,
                 Cursor = Cursors.Hand
             };
 
-            // Version and Serial Information Labels
+            buttonPanel.Controls.Add(btnReadInformation, 0, 0);
+            buttonPanel.Controls.Add(btnWriteParameters, 1, 0);
+
+            var divider2 = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Height = 1,
+                BackColor = Color.FromArgb(220, 224, 230),
+                Margin = new Padding(0, (int)(6 * scalingFactor), 0, (int)(6 * scalingFactor))
+            };
+
+            // ----------------------------------------------------
+            // SECTION 3: Version & Serial Information Footer Box
+            // ----------------------------------------------------
+            var infoContainer = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(248, 250, 252),
+                Padding = new Padding((int)(12 * scalingFactor), (int)(10 * scalingFactor), (int)(12 * scalingFactor), (int)(10 * scalingFactor)),
+                Margin = new Padding(0)
+            };
+
+            var infoPanel = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 2,
+                BackColor = Color.Transparent
+            };
+            infoPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            infoPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            infoPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            infoPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
             lblHardware = new Label
             {
                 Text = "Hardware: 3.0.20191207",
-                Location = new Point(42, 268),
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Color.Black
+                Margin = new Padding(0, 0, (int)(16 * scalingFactor), (int)(6 * scalingFactor)),
+                Font = labelFont,
+                ForeColor = Color.FromArgb(45, 45, 45)
             };
 
             lblSoftware = new Label
             {
                 Text = "Software: 1.0.20250422",
-                Location = new Point(238, 268),
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Color.Black
+                Margin = new Padding(0, 0, 0, (int)(6 * scalingFactor)),
+                Font = labelFont,
+                ForeColor = Color.FromArgb(45, 45, 45)
             };
 
             lblSerialNumber = new Label
             {
                 Text = "S/N: T250202411200123670",
-                Location = new Point(42, 296),
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Color.Black
+                Margin = new Padding(0),
+                Font = labelFont,
+                ForeColor = Color.FromArgb(45, 45, 45)
             };
 
-            // Add all controls to form
-            this.Controls.Add(lblIp);
-            this.Controls.Add(txtIp);
-            this.Controls.Add(lblSubnetMask);
-            this.Controls.Add(txtSubnetMask);
-            this.Controls.Add(lblGateway);
-            this.Controls.Add(txtGateway);
-            this.Controls.Add(lblFirstMac);
-            this.Controls.Add(txtFirstMac);
-            this.Controls.Add(lblTable);
-            this.Controls.Add(cboTable);
-            this.Controls.Add(lblMac);
-            this.Controls.Add(txtMac);
+            infoPanel.Controls.Add(lblHardware, 0, 0);
+            infoPanel.Controls.Add(lblSoftware, 1, 0);
+            infoPanel.Controls.Add(lblSerialNumber, 0, 1);
+            infoPanel.SetColumnSpan(lblSerialNumber, 2);
+            infoContainer.Controls.Add(infoPanel);
 
-            this.Controls.Add(btnReadInformation);
-            this.Controls.Add(btnWriteParameters);
+            mainPanel.Controls.Add(formGrid, 0, 2);
+            mainPanel.Controls.Add(buttonPanel, 0, 3);
+            mainPanel.Controls.Add(divider2, 0, 4);
+            mainPanel.Controls.Add(infoContainer, 0, 5);
 
-            this.Controls.Add(lblHardware);
-            this.Controls.Add(lblSoftware);
-            this.Controls.Add(lblSerialNumber);
+            cardPanel.Controls.Add(mainPanel);
+
+            var outerPanel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 1,
+                Padding = new Padding((int)(24 * scalingFactor)),
+                BackColor = Color.FromArgb(240, 242, 245)
+            };
+            outerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            outerPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            outerPanel.Controls.Add(cardPanel, 0, 0);
+
+            this.Controls.Add(outerPanel);
         }
 
         private void WireEvents()

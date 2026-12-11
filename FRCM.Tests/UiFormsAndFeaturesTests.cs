@@ -169,8 +169,9 @@ public class UiFormsAndFeaturesTests
 
         form.Text.Should().Be("Temperature correction");
         form.MaximizeBox.Should().BeTrue();
-        form.Size.Width.Should().Be(950);
-        form.Size.Height.Should().Be(680);
+        form.WindowState.Should().Be(FormWindowState.Maximized);
+        form.MinimumSize.Width.Should().BeGreaterThanOrEqualTo(880);
+        form.MinimumSize.Height.Should().BeGreaterThanOrEqualTo(600);
 
         var numericInputs = GetAllControls(form).OfType<NumericUpDown>().ToList();
         numericInputs.Should().HaveCount(2);

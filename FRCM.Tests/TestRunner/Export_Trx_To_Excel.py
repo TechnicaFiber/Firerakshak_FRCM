@@ -132,6 +132,11 @@ def match_test_id(full_name: str, test_cases_lookup: dict) -> str:
                 if c_cls == cls and c_method.startswith(f"UserInfo_RoleName_MapsIntegerCodes ({code} ->"):
                     return tid
 
+    if "(" in rest:
+        base_method = rest.split("(", 1)[0]
+        if (cls, base_method) in test_cases_lookup:
+            return test_cases_lookup[(cls, base_method)]
+
     return ""
 
 
@@ -435,7 +440,20 @@ def update_cases_workbook(data):
     if not os.path.exists(CASES_XLSX):
         return False, "FRCM_Automated_Test_Cases.xlsx not found"
 
-    by_tid = {r["test_id"]: r for r in data["results"] if r["test_id"]}
+    status_by_tid = {}
+    for r in data["results"]:
+        tid = r["test_id"]
+        if not tid:
+            continue
+        prev = status_by_tid.get(tid)
+        cur = r["status"]
+        if prev == "Fail" or cur == "Fail":
+            status_by_tid[tid] = "Fail"
+        elif prev == "Skipped" or cur == "Skipped":
+            status_by_tid[tid] = "Skipped"
+        else:
+            status_by_tid[tid] = cur
+
     try:
         wb = openpyxl.load_workbook(CASES_XLSX)
         ws = wb["Test Cases"]
@@ -444,8 +462,8 @@ def update_cases_workbook(data):
         updated = 0
         for row in range(2, ws.max_row + 1):
             tid = ws.cell(row, 1).value
-            if tid in by_tid:
-                status = by_tid[tid]["status"]
+            if tid in status_by_tid:
+                status = status_by_tid[tid]
                 c = ws.cell(row, 7, status)
                 if status == "Pass":
                     c.fill, c.font = st["pass_fill"], st["pass_font"]
