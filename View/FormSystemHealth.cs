@@ -373,6 +373,7 @@ namespace FRCM
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 9 * fontScaling)
             };
+            btnConfigureThresholds.Visible = _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase);
             btnConfigureThresholds.Click += BtnConfigureThresholds_Click;
 
             btnRefresh = new Button
@@ -413,6 +414,13 @@ namespace FRCM
 
         private void BtnConfigureThresholds_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can configure health thresholds.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             using var form = new FormHealthThresholds(_channelClient, _loginRole);
             form.ShowDialog(this);
 

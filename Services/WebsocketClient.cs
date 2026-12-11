@@ -20,6 +20,7 @@ namespace FRCM
         private Uri? _uri;
         private CancellationTokenSource _cts = new();
         private readonly object _ctsLock = new();
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
 
         // True only when we intentionally disconnect (user logout/app close)
         // Prevents ConnectionLost from firing on voluntary disconnects
@@ -423,12 +424,20 @@ namespace FRCM
                 queue.Enqueue(waiter);
 
                 // Send AFTER registering waiter
-                var buffer = Encoding.UTF8.GetBytes(jsonMsg);
+                await _sendLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var buffer = Encoding.UTF8.GetBytes(jsonMsg);
                 await _client!.SendAsync(
                     new ArraySegment<byte>(buffer),
                     WebSocketMessageType.Text,
                     true,
-                    CancellationToken.None);
+                    CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
 
                 // Use longer timeout for audit trail and event history (can be large datasets)
                 // ✅ FIX: Increased default timeout from 5s to 15s to handle large zone broadcasts
@@ -511,7 +520,16 @@ namespace FRCM
             if (_client?.State == WebSocketState.Open)
             {
                 var bytes = Encoding.UTF8.GetBytes(message);
-                await _client.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+                await _sendLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    if (_client?.State == WebSocketState.Open)
+                        await _client.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
             }
         }
 
@@ -550,6 +568,172 @@ namespace FRCM
                 return msg.GetString() ?? "No response";
 
             return "No response from FRMC.";
+        }
+
+        public async Task<JsonElement?> SendCommandWithTimeoutAsync(string command, object payload, int timeoutSeconds)
+        {
+            try
+            {
+                await EnsureConnectedAsync();
+
+                var jsonMsg = JsonSerializer.Serialize(new
+                {
+                    MessageType = command,
+                    Payload = payload
+                });
+
+                string expectedResponseType = command + "_response";
+
+                var waiter = new TaskCompletionSource<JsonElement>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+
+                var queue = _pendingByResponse.GetOrAdd(
+                    expectedResponseType,
+                    _ => new ConcurrentQueue<TaskCompletionSource<JsonElement>>());
+
+                queue.Enqueue(waiter);
+
+                var buffer = Encoding.UTF8.GetBytes(jsonMsg);
+                await _sendLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await _client!.SendAsync(
+                        new ArraySegment<byte>(buffer),
+                        WebSocketMessageType.Text,
+                        true,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
+
+                var completed = await Task.WhenAny(
+                    waiter.Task,
+                    Task.Delay(TimeSpan.FromSeconds(timeoutSeconds))
+                );
+
+                if (completed == waiter.Task)
+                {
+                    return await waiter.Task;
+                }
+
+                waiter.TrySetCanceled();
+                if (_pendingByResponse.TryGetValue(expectedResponseType, out var pendingQueue))
+                {
+                    var itemsToKeep = new List<TaskCompletionSource<JsonElement>>();
+                    while (pendingQueue.TryDequeue(out var item))
+                    {
+                        if (!item.Task.IsCompleted && item != waiter)
+                            itemsToKeep.Add(item);
+                    }
+                    foreach (var item in itemsToKeep)
+                        pendingQueue.Enqueue(item);
+                }
+
+                Console.WriteLine($"[WS TIMEOUT] Waiting for {expectedResponseType} - no response after {timeoutSeconds} seconds");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[WS SEND ERROR] Error sending '{command}': {ex.Message}");
+                return null;
+            }
+        }
+
+        public async Task<string?> GetFrmcVersionAsync()
+        {
+            var resp = await SendCommandWithTimeoutAsync("GetFRMCVersion", new { }, timeoutSeconds: 10);
+            if (!resp.HasValue || !resp.Value.TryGetProperty("Payload", out var payload))
+                return null;
+
+            if (payload.TryGetProperty("Success", out var ok) && ok.GetBoolean() &&
+                payload.TryGetProperty("Version", out var ver))
+            {
+                return ver.GetString();
+            }
+
+            return null;
+        }
+
+        public async Task<(bool Success, string? UploadId, string? Error)> BeginFrmcUpdateUploadAsync(string fileName, long fileSize, string sha256)
+        {
+            var resp = await SendCommandWithTimeoutAsync("BeginFrmcUpdateUpload", new
+            {
+                FileName = fileName,
+                FileSize = fileSize,
+                Sha256 = sha256
+            }, timeoutSeconds: 20);
+
+            if (!resp.HasValue || !resp.Value.TryGetProperty("Payload", out var payload))
+                return (false, null, "No response from FRMC server.");
+
+            bool ok = payload.TryGetProperty("Success", out var s) && s.GetBoolean();
+            string? uploadId = payload.TryGetProperty("UploadId", out var u) ? u.GetString() : null;
+            string? err = payload.TryGetProperty("Error", out var e) ? e.GetString() : null;
+            return (ok, uploadId, err);
+        }
+
+        public async Task<(bool Success, long BytesReceived, string? Error)> UploadFrmcUpdateChunkAsync(string uploadId, int chunkIndex, byte[] buffer, int count)
+        {
+            string b64 = Convert.ToBase64String(buffer, 0, count);
+            var resp = await SendCommandWithTimeoutAsync("UploadFrmcUpdateChunk", new
+            {
+                UploadId = uploadId,
+                ChunkIndex = chunkIndex,
+                Data = b64
+            }, timeoutSeconds: 30);
+
+            if (!resp.HasValue || !resp.Value.TryGetProperty("Payload", out var payload))
+                return (false, 0, $"Chunk {chunkIndex} timed out or received no response.");
+
+            bool ok = payload.TryGetProperty("Success", out var s) && s.GetBoolean();
+            long bytes = payload.TryGetProperty("BytesReceived", out var b) ? b.GetInt64() : 0;
+            string? err = payload.TryGetProperty("Error", out var e) ? e.GetString() : null;
+            return (ok, bytes, err);
+        }
+
+        public async Task<(bool Success, string? RequestId, string? Message)> CompleteFrmcUpdateUploadAsync(string uploadId)
+        {
+            var resp = await SendCommandWithTimeoutAsync("CompleteFrmcUpdateUpload", new
+            {
+                UploadId = uploadId
+            }, timeoutSeconds: 60);
+
+            if (!resp.HasValue || !resp.Value.TryGetProperty("Payload", out var payload))
+                return (false, null, "No response while finalizing package upload.");
+
+            bool ok = payload.TryGetProperty("Success", out var s) && s.GetBoolean();
+            string? reqId = payload.TryGetProperty("RequestId", out var r) ? r.GetString() : null;
+            string? msg = payload.TryGetProperty("Message", out var m)
+                ? m.GetString()
+                : (payload.TryGetProperty("Error", out var e) ? e.GetString() : null);
+            return (ok, reqId, msg);
+        }
+
+        public async Task<FrmcOtaStatusResponse?> GetFrmcUpdateStatusAsync()
+        {
+            var resp = await SendCommandWithTimeoutAsync("GetFrmcUpdateStatus", new { }, timeoutSeconds: 10);
+            if (!resp.HasValue || !resp.Value.TryGetProperty("Payload", out var payload))
+                return null;
+
+            return new FrmcOtaStatusResponse
+            {
+                Success = payload.TryGetProperty("Success", out var s) && s.GetBoolean(),
+                Found = payload.TryGetProperty("Found", out var f) && f.GetBoolean(),
+                RequestId = payload.TryGetProperty("RequestId", out var r) ? (r.GetString() ?? "") : "",
+                State = payload.TryGetProperty("State", out var st) ? (st.GetString() ?? "") : "",
+                Message = payload.TryGetProperty("Message", out var m) ? (m.GetString() ?? "") : "",
+                Progress = payload.TryGetProperty("Progress", out var p) && p.TryGetInt32(out int pv) ? pv : 0,
+                Version = payload.TryGetProperty("Version", out var v) ? (v.GetString() ?? "") : "",
+                UpdateSuccess = payload.TryGetProperty("UpdateSuccess", out var us) &&
+                    (us.ValueKind == JsonValueKind.True || us.ValueKind == JsonValueKind.False)
+                    ? us.GetBoolean()
+                    : (bool?)null,
+                CurrentFrmcVersion = payload.TryGetProperty("CurrentFrmcVersion", out var cv) ? (cv.GetString() ?? "") : "",
+                ExpectedDeviceId = payload.TryGetProperty("ExpectedDeviceId", out var dev) ? (dev.GetString() ?? "") : "",
+                Error = payload.TryGetProperty("Error", out var err) ? err.GetString() : null
+            };
         }
 
         public async Task<string?> GetFrmcIpAsync()
@@ -1075,6 +1259,21 @@ namespace FRCM
         }
     }
 
+    public class FrmcOtaStatusResponse
+    {
+        public bool Success { get; set; }
+        public bool Found { get; set; }
+        public string RequestId { get; set; } = string.Empty;
+        public string State { get; set; } = string.Empty;
+        public string Message { get; set; } = string.Empty;
+        public int Progress { get; set; }
+        public string Version { get; set; } = string.Empty;
+        public bool? UpdateSuccess { get; set; }
+        public string CurrentFrmcVersion { get; set; } = string.Empty;
+        public string ExpectedDeviceId { get; set; } = string.Empty;
+        public string? Error { get; set; }
+    }
+
     // Required DTO
     internal class WebSocketMessage
     {
@@ -1103,7 +1302,12 @@ namespace FRCM
         public string Username { get; set; } = string.Empty;
         public int Role { get; set; } // 0 = User, 1 = Admin
 
-        public string RoleName => Role == 1 ? "Admin" : "User";
+        public string RoleName => Role switch
+        {
+            2 => "Manufacturer",
+            1 => "Admin",
+            _ => "User"
+        };
     }
 
     /// <summary>

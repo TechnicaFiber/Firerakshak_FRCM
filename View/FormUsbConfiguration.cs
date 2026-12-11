@@ -263,7 +263,7 @@ namespace FRCM.View
 
         private async Task BtnSave_Click()
         {
-            if (_loginRole != "Admin") { MessageBox.Show("Admin role required to save.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase)) { MessageBox.Show("Manufacturer role required to save.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             try
             {
                 AppendOutput("Saving configuration to server...");

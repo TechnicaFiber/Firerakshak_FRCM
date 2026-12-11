@@ -388,8 +388,10 @@ namespace FRCM
             Controls.Add(dgvProperties);
             Controls.Add(bottomPanel);
 
-            // Admin guard: disable editing for non-admin users
-            if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            // Admin & Manufacturer guard: disable editing for non-admin/non-mfg users
+            bool canConfigure = string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase);
+            if (!canConfigure)
             {
                 if (btnApply != null) btnApply.Enabled = false;
                 if (btnDeleteZone != null) btnDeleteZone.Enabled = false;
@@ -908,10 +910,12 @@ namespace FRCM
 
             this.Validate();
 
-            // 🔐 Admin check (unchanged)
-            if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            // 🔐 Admin & Manufacturer check
+            bool canSaveZone = string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase);
+            if (!canSaveZone)
             {
-                MessageBox.Show("Access Denied. Only Admin users can modify zone configuration.",
+                MessageBox.Show("Access Denied. Only Admin and Manufacturer users can modify zone configuration.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -1086,9 +1090,11 @@ namespace FRCM
 
         private async void BtnDeleteZone_Click(object? sender, EventArgs e)
         {
-            if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            bool canDeleteZone = string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase);
+            if (!canDeleteZone)
             {
-                MessageBox.Show("Access Denied. Only Admin users can delete zones.",
+                MessageBox.Show("Access Denied. Only Admin and Manufacturer users can delete zones.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }

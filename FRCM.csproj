@@ -21,6 +21,10 @@
 		<Compile Remove="FRMC\**" />
 		<EmbeddedResource Remove="FRMC\**" />
 		<None Remove="FRMC\**" />
+		<Compile Remove="FRCM.Tests\**" />
+		<EmbeddedResource Remove="FRCM.Tests\**" />
+		<None Remove="FRCM.Tests\**" />
+		<Content Remove="FRCM.Tests\**" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -44,6 +48,7 @@
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 		<PackageReference Include="ScottPlot.WinForms" Version="5.1.57" />
 		<PackageReference Include="ScottPlot.WPF" Version="5.1.57" />
+		<PackageReference Include="PDFsharp-MigraDoc-gdi" Version="6.1.1" />
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.14.0" />
 		<PackageReference Include="System.IO.Ports" Version="8.0.0" />
 	</ItemGroup>
@@ -106,7 +111,7 @@
 	</Target>
 
 	<!-- Automatically build setup.exe using Inno Setup -->
-	<Target Name="BuildInstaller" AfterTargets="Publish">
+	<Target Name="BuildInstaller" AfterTargets="Publish" Condition="Exists('C:\Program Files (x86)\Inno Setup 6\ISCC.exe') And '$(SkipInstaller)' != 'true'">
 		<Exec Command="&quot;C:\Program Files (x86)\Inno Setup 6\ISCC.exe&quot; Installer\setup.iss" />
 	</Target>
 

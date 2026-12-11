@@ -246,11 +246,13 @@ namespace FRCM.View
             if (nudCheckInterval != null) nudCheckInterval.Enabled = enabled;
         }
 
+        private bool HasLogConfigAccess() =>
+            string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase);
+
         private void ApplyRolePermissions()
         {
-            bool isAdmin = string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase);
-
-            if (!isAdmin)
+            if (!HasLogConfigAccess())
             {
                 if (chkRetentionEnabled != null) chkRetentionEnabled.Enabled = false;
                 if (nudMaxAgeDays != null) nudMaxAgeDays.Enabled = false;
@@ -261,7 +263,7 @@ namespace FRCM.View
                 if (btnSave != null) btnSave.Enabled = false;
                 if (btnRestoreDefaults != null) btnRestoreDefaults.Enabled = false;
 
-                UpdateStatus("Read-only mode (Admin role required to modify)", Color.DarkOrange);
+                UpdateStatus("Read-only mode (Admin or Manufacturer role required to modify)", Color.DarkOrange);
             }
         }
 
@@ -339,9 +341,9 @@ namespace FRCM.View
         {
             try
             {
-                if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                if (!HasLogConfigAccess())
                 {
-                    MessageBox.Show("Access Denied. Only administrators can modify log configuration.",
+                    MessageBox.Show("Access Denied. Only Administrators and the Manufacturer can modify log configuration.",
                         "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }

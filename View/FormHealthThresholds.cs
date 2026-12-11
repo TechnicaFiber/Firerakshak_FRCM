@@ -251,7 +251,7 @@ namespace FRCM.View
             this.Controls.Add(mainLayout);
 
             // Admin guard: disable editing for non-admin users
-            if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
                 if (btnSave != null) btnSave.Enabled = false;
                 if (btnRestoreDefaults != null) btnRestoreDefaults.Enabled = false;
@@ -331,9 +331,9 @@ namespace FRCM.View
         {
             try
             {
-                if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase))
                 {
-                    MessageBox.Show("Access Denied. Only Admin users can modify health thresholds.",
+                    MessageBox.Show("Access Denied. Only the Manufacturer can modify health thresholds.",
                         "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }

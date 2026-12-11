@@ -10,6 +10,7 @@ namespace FRCM
     public class UserManagementForm : Form
     {
         private readonly CustomWebSocketClient _webSocketClient;
+        private readonly string _currentUserRole;
         private DataGridView? dgvUsers;
         private Button? btnRefresh;
         private Button? btnAddUser;
@@ -22,9 +23,10 @@ namespace FRCM
         private Button? btnCreateUser;
         private Label? lblStatus;
 
-        public UserManagementForm(CustomWebSocketClient webSocketClient)
+        public UserManagementForm(CustomWebSocketClient webSocketClient, string currentUserRole = "Admin")
         {
             _webSocketClient = webSocketClient;
+            _currentUserRole = currentUserRole;
             this.WindowState = FormWindowState.Maximized;
             InitializeComponents();
             _ = LoadUsersAsync(); // Load users on form open
@@ -169,8 +171,16 @@ namespace FRCM
             txtNewPassword = new TextBox { Dock = DockStyle.Fill, PasswordChar = '*', MaxLength = 128 };
             Label lblRole = new Label { Text = "Role:", Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9F) };
             cmbNewRole = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-            cmbNewRole.Items.AddRange(new object[] { "Admin", "User" });
-            cmbNewRole.SelectedIndex = 1;
+            if (_currentUserRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                cmbNewRole.Items.AddRange(new object[] { "Admin", "User", "Manufacturer" });
+                cmbNewRole.SelectedIndex = 0; // Default to Admin for Manufacturer
+            }
+            else
+            {
+                cmbNewRole.Items.AddRange(new object[] { "Admin", "User" });
+                cmbNewRole.SelectedIndex = 1;
+            }
             // Create User button
             btnCreateUser = new Button { Text = "➕ Create User", Dock = DockStyle.Fill, Height = 35, Font = new Font("Segoe UI", 9F, FontStyle.Bold), BackColor = Color.LightGreen, Margin = new Padding(10, 0, 0, 0) };
             btnCreateUser.Click += async (s, e) => await AddNewUserAsync();
@@ -227,12 +237,24 @@ namespace FRCM
                     return;
                 }
 
+                int adminCount = 0;
                 foreach (var user in response.Users)
                 {
                     dgvUsers?.Rows.Add(user.Username, user.RoleName);
+                    if (user.Role == 1 || user.RoleName.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        adminCount++;
+                    }
                 }
 
-                SetStatus($"Loaded {response.Users.Count} user(s)", Color.Green);
+                if (adminCount == 0 && _currentUserRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetStatus("⚠️ Notice: At least one Admin account must be created by the Manufacturer.", Color.DarkOrange);
+                }
+                else
+                {
+                    SetStatus($"Loaded {response.Users.Count} user(s)", Color.Green);
+                }
             }
             catch (Exception ex)
             {
@@ -335,10 +357,39 @@ namespace FRCM
                     return;
                 }
 
-                string username = dgvUsers?.SelectedRows[0].Cells[0].Value.ToString() ?? "";
+                string username = dgvUsers?.SelectedRows[0].Cells[0].Value?.ToString() ?? "";
+                string targetRole = dgvUsers?.SelectedRows[0].Cells[1].Value?.ToString() ?? "";
 
                 if (string.IsNullOrEmpty(username))
                     return;
+
+                if (targetRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase) &&
+                    !_currentUserRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("Access Denied.\n\nOnly a Manufacturer can delete a Manufacturer account.",
+                        "Operation Not Allowed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (targetRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+                {
+                    int currentAdminCount = 0;
+                    if (dgvUsers != null)
+                    {
+                        foreach (DataGridViewRow row in dgvUsers.Rows)
+                        {
+                            if (row.Cells[1].Value?.ToString()?.Equals("Admin", StringComparison.OrdinalIgnoreCase) == true)
+                                currentAdminCount++;
+                        }
+                    }
+
+                    if (currentAdminCount <= 1)
+                    {
+                        MessageBox.Show("Cannot delete the only Admin account.\n\nAt least one Admin must always exist in the system.",
+                            "Operation Not Allowed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                }
 
                 var confirmResult = MessageBox.Show(
                     $"Are you sure you want to delete user '{username}'?\n\nThis action cannot be undone.",
@@ -383,6 +434,35 @@ namespace FRCM
             {
                 lblStatus.Text = message;
                 lblStatus.ForeColor = color;
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+
+            if (_currentUserRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase) && dgvUsers != null)
+            {
+                int adminCount = 0;
+                foreach (DataGridViewRow row in dgvUsers.Rows)
+                {
+                    if (row.Cells[1].Value?.ToString()?.Equals("Admin", StringComparison.OrdinalIgnoreCase) == true)
+                        adminCount++;
+                }
+
+                if (adminCount == 0)
+                {
+                    var result = MessageBox.Show(
+                        "Warning: No Admin account exists yet.\n\nAt least one Admin account should be created by the Manufacturer before system handover.\n\nDo you still want to close?",
+                        "Admin Account Required",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+
+                    if (result != DialogResult.Yes)
+                    {
+                        e.Cancel = true;
+                    }
+                }
             }
         }
     }

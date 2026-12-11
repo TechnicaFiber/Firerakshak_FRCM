@@ -47,6 +47,7 @@ namespace FRCM.View
 
         public event Action? TemperatureCorrectionClosed;
         public event Action<string>? OperationStatus;
+        public event Action<int, double[], double[]>? TemperatureCorrectionApplied;
         public Func<int, (double[] Distances, double[] Temperatures)?>? ChannelDataRequest { get; set; }
 
         public class CorrectionPoint
@@ -108,6 +109,7 @@ namespace FRCM.View
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = System.Drawing.Color.FromArgb(240, 240, 240);
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            this.MaximizeBox = true;
             this.ResumeLayout(false);
         }
 
@@ -289,9 +291,14 @@ namespace FRCM.View
                 Width = 62,
                 Minimum = 0,
                 Maximum = 50000,
-                DecimalPlaces = 2,
-                Increment = 0.1M,
+                DecimalPlaces = 0,
+                Increment = 1,
                 Value = 0
+            };
+            _numPosition.KeyPress += (s, e) =>
+            {
+                if (e.KeyChar == '.' || e.KeyChar == ',')
+                    e.Handled = true;
             };
 
             var lblTemp = new Label
@@ -307,9 +314,14 @@ namespace FRCM.View
                 Width = 58,
                 Minimum = -50,
                 Maximum = 300,
-                DecimalPlaces = 2,
-                Increment = 0.5M,
+                DecimalPlaces = 0,
+                Increment = 1,
                 Value = 0
+            };
+            _numTemp.KeyPress += (s, e) =>
+            {
+                if (e.KeyChar == '.' || e.KeyChar == ',')
+                    e.Handled = true;
             };
 
             _btnAdd = new Button
@@ -531,8 +543,8 @@ namespace FRCM.View
             {
                 foreach (var pt in points)
                 {
-                    string posStr = !string.IsNullOrEmpty(pt.RawPosition) ? pt.RawPosition : pt.Position.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-                    string tempStr = !string.IsNullOrEmpty(pt.RawTargetTemp) ? pt.RawTargetTemp : pt.TargetTemp.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                    string posStr = Math.Round(pt.Position).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                    string tempStr = Math.Round(pt.TargetTemp).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                     string coeffAStr = pt.IsCalculated ? (!string.IsNullOrEmpty(pt.RawCoeffA) ? pt.RawCoeffA : pt.CoeffA!.Value.ToString("G")) : "";
                     string coeffBStr = pt.IsCalculated ? (!string.IsNullOrEmpty(pt.RawCoeffB) ? pt.RawCoeffB : pt.CoeffB!.Value.ToString("G")) : "";
                     string reserveStr = pt.IsCalculated ? (!string.IsNullOrEmpty(pt.RawReserveCoeff) ? pt.RawReserveCoeff : pt.ReserveCoeff!.Value.ToString("G")) : "";
@@ -554,7 +566,7 @@ namespace FRCM.View
         {
             _formsPlot.Plot.Clear();
 
-            double maxX = 50;
+            double maxX = 0;
 
             // Plot temperature curve when real DTS data is available
             if (_channelTempCurves.TryGetValue(_selectedChannel, out var data) && data.Distances != null && data.Distances.Length > 0 && data.Temperatures != null && data.Temperatures.Length > 0)
@@ -564,14 +576,16 @@ namespace FRCM.View
                 curve.LineWidth = 1.5F;
                 curve.MarkerSize = 0;
 
-                maxX = Math.Max(maxX, data.Distances.Max());
+                maxX = data.Distances.Max();
             }
             else if (_channelPoints.TryGetValue(_selectedChannel, out var points) && points.Count > 0)
             {
-                maxX = Math.Max(maxX, points.Max(p => p.Position));
+                maxX = points.Max(p => p.Position);
             }
 
-            _formsPlot.Plot.Axes.SetLimitsX(0, Math.Max(50, maxX * 1.05));
+            // Auto-scale X-axis cleanly to the fiber length without forcing an artificial 50m empty gap
+            double axisLimitX = maxX > 0 ? Math.Max(maxX * 1.05, 5) : 50;
+            _formsPlot.Plot.Axes.SetLimitsX(0, axisLimitX);
             _formsPlot.Plot.Axes.SetLimitsY(0, 100);
 
             _formsPlot.Plot.XLabel("Distance (m)");
@@ -655,8 +669,8 @@ namespace FRCM.View
 
         private void BtnAdd_Click()
         {
-            double pos = (double)_numPosition.Value;
-            double temp = (double)_numTemp.Value;
+            double pos = (double)Math.Round(_numPosition.Value);
+            double temp = (double)Math.Round(_numTemp.Value);
 
             if (!_channelPoints.ContainsKey(_selectedChannel))
             {
@@ -668,8 +682,8 @@ namespace FRCM.View
             if (existing != null)
             {
                 existing.TargetTemp = temp;
-                existing.RawPosition = pos.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-                existing.RawTargetTemp = temp.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                existing.RawPosition = pos.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                existing.RawTargetTemp = temp.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 // Mark pending since position/temp updated
                 existing.CoeffA = null;
                 existing.CoeffB = null;
@@ -684,8 +698,8 @@ namespace FRCM.View
                 {
                     Position = pos,
                     TargetTemp = temp,
-                    RawPosition = pos.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
-                    RawTargetTemp = temp.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+                    RawPosition = pos.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
+                    RawTargetTemp = temp.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
                     CoeffA = null,
                     CoeffB = null,
                     ReserveCoeff = null
@@ -783,7 +797,7 @@ namespace FRCM.View
                             }
                         }
 
-                        // Baseline graph shift fallback: if measurement is stopped or idle, immediately adjust display curve by calibration delta
+                        // Immediately adjust display curve by calibration delta so both graphs update to target temp (e.g. 40°C)
                         if (_channelPoints.TryGetValue(_selectedChannel, out var chPoints) && chPoints.Count > 0 &&
                             _channelTempCurves.TryGetValue(_selectedChannel, out var currentCurve) &&
                             currentCurve.Distances != null && currentCurve.Temperatures != null && currentCurve.Temperatures.Length > 0)
@@ -817,12 +831,17 @@ namespace FRCM.View
                                     }
                                     _channelTempCurves[_selectedChannel] = (currentCurve.Distances, newTemps);
                                     UpdatePlotForSelectedChannel();
+
+                                    // Immediately notify Main Graph so it updates to target temp simultaneously
+                                    TemperatureCorrectionApplied?.Invoke(_selectedChannel, currentCurve.Distances, newTemps);
                                 }
                             }
                         }
-
-                        // Also actively query fresh channel curve from FRMC / DTS
-                        await RequestChannelCurveAsync(_selectedChannel);
+                        else
+                        {
+                            // If no curve loaded yet, request from server
+                            await RequestChannelCurveAsync(_selectedChannel);
+                        }
 
                         OperationStatus?.Invoke("Temperature correction applied and read back from DTS successfully.");
                         MessageBox.Show(this, "Correction applied and updated from DTS hardware successfully.", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -866,10 +885,10 @@ namespace FRCM.View
                     for (int i = 0; i < points.Count; i++)
                 {
                     var p = points[i];
-                    string pos = !string.IsNullOrEmpty(p.RawPosition) ? p.RawPosition : p.Position.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                    string pos = !string.IsNullOrEmpty(p.RawPosition) ? p.RawPosition : Math.Round(p.Position).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                     string coeffA = !string.IsNullOrEmpty(p.RawCoeffA) ? p.RawCoeffA : (p.CoeffA.HasValue ? p.CoeffA.Value.ToString("0.0000000000", System.Globalization.CultureInfo.InvariantCulture) : "0");
                     string coeffB = !string.IsNullOrEmpty(p.RawCoeffB) ? p.RawCoeffB : (p.CoeffB.HasValue ? p.CoeffB.Value.ToString("0.0000000000", System.Globalization.CultureInfo.InvariantCulture) : "0");
-                    string temp = !string.IsNullOrEmpty(p.RawTargetTemp) ? p.RawTargetTemp : p.TargetTemp.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                    string temp = !string.IsNullOrEmpty(p.RawTargetTemp) ? p.RawTargetTemp : Math.Round(p.TargetTemp).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                     string reserve = !string.IsNullOrEmpty(p.RawReserveCoeff) ? p.RawReserveCoeff : (p.ReserveCoeff.HasValue ? p.ReserveCoeff.Value.ToString("0.0000000000", System.Globalization.CultureInfo.InvariantCulture) : "0.0017000000");
 
                     sbSection.AppendLine($"n{i + 1} = {pos},{coeffA},{coeffB},{temp},{reserve}");

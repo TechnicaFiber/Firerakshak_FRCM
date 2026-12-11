@@ -79,6 +79,7 @@ namespace FRCM.View
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = SystemColors.Control;
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            this.MaximizeBox = false;
             this.ResumeLayout(false);
         }
 

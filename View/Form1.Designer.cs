@@ -61,12 +61,18 @@ namespace FRCM
             relayMappingToolStripMenuItem = new ToolStripMenuItem();
             softwareUpdateToolStripMenuItem = new ToolStripMenuItem();
             fRMCCurrentVersionToolStripMenuItem = new ToolStripMenuItem();
+            updateFRMCToolStripMenuItem = new ToolStripMenuItem();
             helpToolStripMenuItem = new ToolStripMenuItem();
             aboutToolStripMenuItem = new ToolStripMenuItem();
             adminToolStripMenuItem = new ToolStripMenuItem();
             userManagementToolStripMenuItem = new ToolStripMenuItem();
             systemConfigurationToolStripMenuItem = new ToolStripMenuItem();
             logConfigurationToolStripMenuItem = new ToolStripMenuItem();
+            adminDtsConfigurationToolStripMenuItem = new ToolStripMenuItem();
+            adminDtsHardwareConfigToolStripMenuItem = new ToolStripMenuItem();
+            adminTemperatureCorrectionToolStripMenuItem = new ToolStripMenuItem();
+            adminLightConfigurationToolStripMenuItem = new ToolStripMenuItem();
+            adminDtsNetworkConfigToolStripMenuItem = new ToolStripMenuItem();
             atpToolStripMenuItem = new ToolStripMenuItem();
             menuStrip1 = new MenuStrip();
             Configuration = new ToolStripMenuItem();
@@ -76,8 +82,6 @@ namespace FRCM
             saveConfigurationFileToolStripMenuItem = new ToolStripMenuItem();
             iPConfigurationToolStripMenuItem = new ToolStripMenuItem();
             clockConfigurationToolStripMenuItem = new ToolStripMenuItem();
-            dtsCalibrationToolStripMenuItem = new ToolStripMenuItem();
-            temperatureCorrectionToolStripMenuItem = new ToolStripMenuItem();
             resetAllConfigurationToolStripMenuItem = new ToolStripMenuItem();
             tabControlDisplay = new TabControl();
             tabChannelInformation = new TabPage();
@@ -416,7 +420,7 @@ namespace FRCM
             // 
             // softwareUpdateToolStripMenuItem
             // 
-            softwareUpdateToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { fRMCCurrentVersionToolStripMenuItem });
+            softwareUpdateToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { fRMCCurrentVersionToolStripMenuItem, updateFRMCToolStripMenuItem });
             softwareUpdateToolStripMenuItem.Name = "softwareUpdateToolStripMenuItem";
             softwareUpdateToolStripMenuItem.Size = new Size(159, 29);
             softwareUpdateToolStripMenuItem.Text = "Software update";
@@ -427,6 +431,13 @@ namespace FRCM
             fRMCCurrentVersionToolStripMenuItem.Size = new Size(288, 34);
             fRMCCurrentVersionToolStripMenuItem.Text = "FRMC  current version";
             fRMCCurrentVersionToolStripMenuItem.Click += fRMCCurrentVersionToolStripMenuItem_Click;
+            // 
+            // updateFRMCToolStripMenuItem
+            // 
+            updateFRMCToolStripMenuItem.Name = "updateFRMCToolStripMenuItem";
+            updateFRMCToolStripMenuItem.Size = new Size(288, 34);
+            updateFRMCToolStripMenuItem.Text = "Update FRMC";
+            updateFRMCToolStripMenuItem.Click += updateFRMCToolStripMenuItem_Click;
             // 
             // helpToolStripMenuItem
             // 
@@ -444,7 +455,7 @@ namespace FRCM
             // 
             // adminToolStripMenuItem
             // 
-            adminToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { userManagementToolStripMenuItem, systemConfigurationToolStripMenuItem, logConfigurationToolStripMenuItem });
+            adminToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { userManagementToolStripMenuItem, systemConfigurationToolStripMenuItem, logConfigurationToolStripMenuItem, adminDtsConfigurationToolStripMenuItem });
             adminToolStripMenuItem.Name = "adminToolStripMenuItem";
             adminToolStripMenuItem.Size = new Size(81, 29);
             adminToolStripMenuItem.Text = "Admin";
@@ -470,6 +481,42 @@ namespace FRCM
             logConfigurationToolStripMenuItem.Text = "Log Configuration";
             logConfigurationToolStripMenuItem.Click += logConfigurationToolStripMenuItem_Click;
             // 
+            // adminDtsConfigurationToolStripMenuItem
+            // 
+            adminDtsConfigurationToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { adminDtsHardwareConfigToolStripMenuItem, adminTemperatureCorrectionToolStripMenuItem, adminLightConfigurationToolStripMenuItem, adminDtsNetworkConfigToolStripMenuItem });
+            adminDtsConfigurationToolStripMenuItem.Name = "adminDtsConfigurationToolStripMenuItem";
+            adminDtsConfigurationToolStripMenuItem.Size = new Size(285, 34);
+            adminDtsConfigurationToolStripMenuItem.Text = "DTS Configuration";
+            // 
+            // adminDtsHardwareConfigToolStripMenuItem
+            // 
+            adminDtsHardwareConfigToolStripMenuItem.Name = "adminDtsHardwareConfigToolStripMenuItem";
+            adminDtsHardwareConfigToolStripMenuItem.Size = new Size(330, 34);
+            adminDtsHardwareConfigToolStripMenuItem.Text = "DTS Hardware Configuration";
+            adminDtsHardwareConfigToolStripMenuItem.Click += dtsCalibrationToolStripMenuItem_Click;
+            // 
+            // adminTemperatureCorrectionToolStripMenuItem
+            // 
+            adminTemperatureCorrectionToolStripMenuItem.Name = "adminTemperatureCorrectionToolStripMenuItem";
+            adminTemperatureCorrectionToolStripMenuItem.Size = new Size(330, 34);
+            adminTemperatureCorrectionToolStripMenuItem.Text = "Temperature Correction";
+            adminTemperatureCorrectionToolStripMenuItem.Click += temperatureCorrectionToolStripMenuItem_Click;
+            // 
+            // adminLightConfigurationToolStripMenuItem
+            // 
+            adminLightConfigurationToolStripMenuItem.Name = "adminLightConfigurationToolStripMenuItem";
+            adminLightConfigurationToolStripMenuItem.Size = new Size(330, 34);
+            adminLightConfigurationToolStripMenuItem.Text = "Light Configuration";
+            adminLightConfigurationToolStripMenuItem.Click += lightConfigurationToolStripMenuItem_Click;
+            // 
+            // adminDtsNetworkConfigToolStripMenuItem
+            // 
+            adminDtsNetworkConfigToolStripMenuItem.Name = "adminDtsNetworkConfigToolStripMenuItem";
+            adminDtsNetworkConfigToolStripMenuItem.Size = new Size(330, 34);
+            adminDtsNetworkConfigToolStripMenuItem.Text = "IP Configuration of DTS";
+            adminDtsNetworkConfigToolStripMenuItem.Visible = false;
+            adminDtsNetworkConfigToolStripMenuItem.Click += adminDtsNetworkConfigToolStripMenuItem_Click;
+            // 
             // atpToolStripMenuItem
             // 
             atpToolStripMenuItem.Name = "atpToolStripMenuItem";
@@ -490,7 +537,7 @@ namespace FRCM
             // 
             // Configuration
             // 
-            Configuration.DropDownItems.AddRange(new ToolStripItem[] { channelZoneConfigurationToolStripMenuItem, usbConfigurationToolStripMenuItem, dtsCalibrationToolStripMenuItem, temperatureCorrectionToolStripMenuItem, loadConfigurationFileToolStripMenuItem, saveConfigurationFileToolStripMenuItem, iPConfigurationToolStripMenuItem, clockConfigurationToolStripMenuItem, resetAllConfigurationToolStripMenuItem });
+            Configuration.DropDownItems.AddRange(new ToolStripItem[] { channelZoneConfigurationToolStripMenuItem, usbConfigurationToolStripMenuItem, loadConfigurationFileToolStripMenuItem, saveConfigurationFileToolStripMenuItem, iPConfigurationToolStripMenuItem, clockConfigurationToolStripMenuItem, resetAllConfigurationToolStripMenuItem });
             Configuration.Name = "Configuration";
             Configuration.Size = new Size(137, 29);
             Configuration.Text = "Configuration";
@@ -501,20 +548,6 @@ namespace FRCM
             usbConfigurationToolStripMenuItem.Size = new Size(338, 34);
             usbConfigurationToolStripMenuItem.Text = "USB Configuration";
             usbConfigurationToolStripMenuItem.Click += usbConfigurationToolStripMenuItem_Click;
-            // 
-            // dtsCalibrationToolStripMenuItem
-            // 
-            dtsCalibrationToolStripMenuItem.Name = "dtsCalibrationToolStripMenuItem";
-            dtsCalibrationToolStripMenuItem.Size = new Size(338, 34);
-            dtsCalibrationToolStripMenuItem.Text = "DTS Hardware Configuration";
-            dtsCalibrationToolStripMenuItem.Click += dtsCalibrationToolStripMenuItem_Click;
-            // 
-            // temperatureCorrectionToolStripMenuItem
-            // 
-            temperatureCorrectionToolStripMenuItem.Name = "temperatureCorrectionToolStripMenuItem";
-            temperatureCorrectionToolStripMenuItem.Size = new Size(338, 34);
-            temperatureCorrectionToolStripMenuItem.Text = "Temperature Correction";
-            temperatureCorrectionToolStripMenuItem.Click += temperatureCorrectionToolStripMenuItem_Click;
             // 
             // channelZoneConfigurationToolStripMenuItem
             // 
@@ -1108,12 +1141,18 @@ namespace FRCM
         private ToolStripMenuItem userManagementToolStripMenuItem;
         private ToolStripMenuItem systemConfigurationToolStripMenuItem;
         private ToolStripMenuItem logConfigurationToolStripMenuItem;
+        private ToolStripMenuItem adminDtsConfigurationToolStripMenuItem;
+        private ToolStripMenuItem adminDtsHardwareConfigToolStripMenuItem;
+        private ToolStripMenuItem adminTemperatureCorrectionToolStripMenuItem;
+        private ToolStripMenuItem adminLightConfigurationToolStripMenuItem;
+        private ToolStripMenuItem adminDtsNetworkConfigToolStripMenuItem;
         private ToolStripMenuItem systemHealthToolStripMenuItem;
         private ToolStripMenuItem relayMappingToolStripMenuItem;
         private ToolStripMenuItem atpToolStripMenuItem;
         private MenuStrip menuStrip1;
         private Button refresh;
         private ToolStripMenuItem fRMCCurrentVersionToolStripMenuItem;
+        private ToolStripMenuItem updateFRMCToolStripMenuItem;
         private ToolStripMenuItem Configuration;
         private ToolStripMenuItem channelZoneConfigurationToolStripMenuItem;
         private ToolStripMenuItem activeAlarmToolStripMenuItem;
@@ -1164,8 +1203,6 @@ namespace FRCM
         private Button btnResetAxis;
         private ToolStripMenuItem resetAllConfigurationToolStripMenuItem;
         private ToolStripMenuItem clockConfigurationToolStripMenuItem;
-        private ToolStripMenuItem dtsCalibrationToolStripMenuItem;
-        private ToolStripMenuItem temperatureCorrectionToolStripMenuItem;
         private DataGridViewTextBoxColumn colZone;
         private DataGridViewTextBoxColumn colZoneName;
         private DataGridViewTextBoxColumn colStart;

@@ -3,6 +3,7 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
+using FRCM.Services;
 
 namespace FRCM.View
 {
@@ -179,9 +180,7 @@ namespace FRCM.View
                 return;
             }
 
-            // Simple IPv4 validation
-            var parts = ip.Split('.');
-            if (ip.ToLower() != "localhost" && (parts.Length != 4 || !Array.TrueForAll(parts, p => byte.TryParse(p, out _))))
+            if (!NetworkValidationHelper.IsValidLocalDevEndpoint(ip))
             {
                  MessageBox.Show("Please enter a valid IPv4 address (e.g., 192.168.1.100) or 'localhost'.", "Validation",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);

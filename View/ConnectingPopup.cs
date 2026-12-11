@@ -212,6 +212,24 @@ namespace FRCM
         }
 
         /// <summary>
+        /// Updates the status text safely from any thread.
+        /// </summary>
+        public void UpdateStatus(string text)
+        {
+            if (IsDisposed)
+                return;
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => UpdateStatus(text)));
+                return;
+            }
+
+            lblStatus.Text = text;
+            lblStatus.ForeColor = Color.FromArgb(0, 102, 204);
+        }
+
+        /// <summary>
         /// Closes the popup safely from any thread.
         /// </summary>
         public void SafeClose()

@@ -387,9 +387,11 @@ namespace FRCM
         //}
         public async Task ApplyAllStagedChangesAsync(bool skipSaveCurrentState = false)
         {
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            bool canConfigure = _loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+                                _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase);
+            if (!canConfigure)
             {
-                MessageBox.Show("Access Denied. Only Admin users can modify configuration.",
+                MessageBox.Show("Access Denied. Only Admin and Manufacturer users can modify configuration.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }

@@ -11,6 +11,7 @@ using System.Data;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -948,6 +949,8 @@ namespace FRCM
             }
         }
 
+        private volatile bool _isOtaRestartExpected = false;
+
         /// <summary>
         /// Fired by CustomWebSocketClient when the main control WebSocket drops unexpectedly.
         /// Shows a popup immediately with Retry and Close options.
@@ -958,6 +961,12 @@ namespace FRCM
         {
             if (_isReconnecting)
                 return;
+
+            if (_isOtaRestartExpected)
+            {
+                _ = ReconnectSilentlyAfterOtaAsync();
+                return;
+            }
 
             Console.WriteLine("[WS] Main control WebSocket connection lost.");
             _logger.Log("[WS] Connection to FRMC lost.");
@@ -974,7 +983,7 @@ namespace FRCM
                 _connectingPopup = new ConnectingPopup();
 
                 // Retry button → keep retrying in a loop until connected.
-                // User does not need to press Retry again; popup stays on "Connecting..."
+                // If eth0 IP was changed, ping the new IP first, update appsettings.json, then reconnect.
                 _connectingPopup.RetryRequested += async (_, _) =>
                 {
                     if (_isReconnecting) return;
@@ -984,12 +993,49 @@ namespace FRCM
                     _logger.Log("[WS] Retrying connection to FRMC...");
 
                     bool reconnected = false;
+                    string? pendingNewIp = FormIpConfiguration.PendingNewFrmcIp;
+                    string? previousIp = FormIpConfiguration.PreviousFrmcIp;
+                    bool isIpMigration = !string.IsNullOrWhiteSpace(pendingNewIp);
+                    string targetHost = isIpMigration ? pendingNewIp! : Program.FrmcHost;
+                    int pingFailures = 0;
 
                     while (!reconnected && _connectingPopup != null && !_connectingPopup.IsDisposed)
                     {
                         try
                         {
-                            await _wsClient.ConnectAsync(Program.FrmcHost, timeoutSeconds: 5);
+                            if (isIpMigration)
+                            {
+                                _connectingPopup?.UpdateStatus($"Pinging {targetHost}...");
+                                bool pingOk = await PingHostAsync(targetHost, timeoutMs: 2000);
+
+                                if (!pingOk)
+                                {
+                                    pingFailures++;
+
+                                    // Fallback probe on previous IP after ~10 failed attempts in case board rolled back
+                                    if (pingFailures >= 10 &&
+                                        !string.IsNullOrWhiteSpace(previousIp) &&
+                                        !string.Equals(previousIp, targetHost, StringComparison.OrdinalIgnoreCase) &&
+                                        await PingHostAsync(previousIp, timeoutMs: 1000))
+                                    {
+                                        targetHost = previousIp;
+                                        isIpMigration = false;
+                                        _connectingPopup?.UpdateStatus($"Previous IP {targetHost} reachable — reconnecting...");
+                                    }
+                                    else
+                                    {
+                                        await Task.Delay(2000);
+                                        continue;
+                                    }
+                                }
+                                else
+                                {
+                                    _connectingPopup?.UpdateStatus($"Ping OK ({targetHost}). Reconnecting to FRMC...");
+                                }
+                            }
+
+                            Program.FrmcHost = targetHost;
+                            await _wsClient.ConnectAsync(targetHost, timeoutSeconds: 5);
 
                             if (_wsClient.IsConnected)
                             {
@@ -997,12 +1043,30 @@ namespace FRCM
                                 if (loginResp != null && loginResp.Success)
                                 {
                                     reconnected = true;
-                                    Console.WriteLine($"[WS] Re-authenticated as {loginResp.Username}.");
-                                    _logger.Log("[WS] Reconnected and re-authenticated with FRMC.");
+                                    Console.WriteLine($"[WS] Re-authenticated as {loginResp.Username} at {targetHost}.");
+                                    _logger.Log($"[WS] Reconnected and re-authenticated with FRMC at {targetHost}.");
 
-                                    if (_dataStreamClient == null)
-                                        await InitializeDataStreamClientAsync();
+                                    if (isIpMigration)
+                                    {
+                                        SaveFrmcHostToAppSettings(targetHost);
+                                        FormIpConfiguration.ClearPendingIpMigration();
+                                        FormIpConfiguration.Instance?.NotifyReconnectedToNewIp(targetHost);
+                                    }
 
+                                    // Recreate DataStreamClient so Port 6165 also connects to the active targetHost
+                                    if (_dataStreamClient != null)
+                                    {
+                                        try
+                                        {
+                                            _dataStreamClient.TemperatureDataReceived -= OnDataStreamTemperatureReceived;
+                                            _dataStreamClient.ConnectionLost -= OnDataStreamConnectionLost;
+                                            _dataStreamClient.Dispose();
+                                        }
+                                        catch { }
+                                        _dataStreamClient = null;
+                                    }
+
+                                    await InitializeDataStreamClientAsync();
                                     StartDualPortHealthWatchdog();
                                 }
                             }
@@ -1024,13 +1088,119 @@ namespace FRCM
                         {
                             _connectingPopup?.SafeClose();
                             _connectingPopup = null;
-                            UpdateStatus("✅ Reconnected to FRMC.");
+                            UpdateStatus($"✅ Reconnected to FRMC ({Program.FrmcHost}).");
                         });
                     }
                 };
 
                 _connectingPopup.Show(this);
             });
+        }
+
+        private async Task ReconnectSilentlyAfterOtaAsync()
+        {
+            if (_isReconnecting)
+                return;
+
+            _isReconnecting = true;
+            try
+            {
+                if (this.IsHandleCreated && !this.IsDisposed)
+                {
+                    this.BeginInvoke(() => UpdateStatus("🔄 FRMC restarting after update — reconnecting..."));
+                }
+
+                for (int attempt = 0; attempt < 30; attempt++)
+                {
+                    await Task.Delay(2500);
+                    if (this.IsDisposed)
+                        return;
+
+                    try
+                    {
+                        await _wsClient.ConnectAsync(Program.FrmcHost, timeoutSeconds: 5);
+                        if (_wsClient.IsConnected)
+                        {
+                            var loginResp = await _wsClient.LoginAsync(_username, _password);
+                            if (loginResp != null && loginResp.Success)
+                            {
+                                if (_dataStreamClient != null)
+                                {
+                                    try
+                                    {
+                                        _dataStreamClient.TemperatureDataReceived -= OnDataStreamTemperatureReceived;
+                                        _dataStreamClient.ConnectionLost -= OnDataStreamConnectionLost;
+                                        _dataStreamClient.Dispose();
+                                    }
+                                    catch { }
+                                    _dataStreamClient = null;
+                                }
+
+                                await InitializeDataStreamClientAsync();
+                                StartDualPortHealthWatchdog();
+
+                                if (this.IsHandleCreated && !this.IsDisposed)
+                                {
+                                    this.BeginInvoke(() => UpdateStatus($"✅ Reconnected to FRMC ({Program.FrmcHost})."));
+                                }
+                                return;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // FRMC service may still be restarting; retry on next loop iteration
+                    }
+                }
+            }
+            finally
+            {
+                _isReconnecting = false;
+            }
+
+            if (!this.IsDisposed && this.IsHandleCreated)
+            {
+                _isOtaRestartExpected = false;
+                OnMainWebSocketConnectionLost(this, EventArgs.Empty);
+            }
+        }
+
+        private static async Task<bool> PingHostAsync(string host, int timeoutMs)
+        {
+            if (string.IsNullOrWhiteSpace(host))
+                return false;
+
+            try
+            {
+                using var ping = new Ping();
+                var reply = await ping.SendPingAsync(host, timeoutMs);
+                return reply.Status == IPStatus.Success;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void SaveFrmcHostToAppSettings(string ip)
+        {
+            try
+            {
+                string configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+                Newtonsoft.Json.Linq.JObject obj = File.Exists(configPath)
+                    ? Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(configPath))
+                    : new Newtonsoft.Json.Linq.JObject();
+
+                if (obj["FrmcConfiguration"] == null)
+                    obj["FrmcConfiguration"] = new Newtonsoft.Json.Linq.JObject();
+
+                obj["FrmcConfiguration"]!["DefaultIpAddress"] = ip;
+                File.WriteAllText(configPath, obj.ToString(Newtonsoft.Json.Formatting.Indented));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[CONFIG] Failed to update appsettings.json DefaultIpAddress: {ex.Message}");
+            }
         }
 
         #region Command Processor Event Handlers
@@ -1467,8 +1637,7 @@ namespace FRCM
                 // Update System Health LED to red (only if state changed)
                 if (!_lastSystemHealthFault)
                 {
-                    ledSystem.BackColor = System.Drawing.Color.Red;
-                    ledSystem.Invalidate();
+                    SetSafetyLedState(ledSystem, true, System.Drawing.Color.Red);
                     _lastSystemHealthFault = true;
                 }
                 UpdateSystemHealthTooltip();
@@ -1504,10 +1673,10 @@ namespace FRCM
                 bool hasActiveFaults = _activeHealthFaults.Count > 0;
                 if (hasActiveFaults != _lastSystemHealthFault)
                 {
-                    ledSystem.BackColor = hasActiveFaults
-                        ? System.Drawing.Color.Red
-                        : System.Drawing.Color.LimeGreen;
-                    ledSystem.Invalidate();
+                    SetSafetyLedState(
+                        ledSystem,
+                        true,
+                        hasActiveFaults ? System.Drawing.Color.Red : System.Drawing.Color.LimeGreen);
                     _lastSystemHealthFault = hasActiveFaults;
                 }
                 UpdateSystemHealthTooltip();
@@ -2121,21 +2290,7 @@ namespace FRCM
                         return; // Keep last known LED state
                     }
                     // Only go gray after consecutive failures
-                    if (InvokeRequired)
-                    {
-                        Invoke(new Action(() =>
-                        {
-                            if (ledSystem != null) { ledSystem.BackColor = System.Drawing.Color.Gray; ledSystem.Invalidate(); }
-                            if (ledComm != null) { ledComm.BackColor = System.Drawing.Color.Gray; ledComm.Invalidate(); }
-                            UpdateSystemHealthTooltip();
-                        }));
-                    }
-                    else
-                    {
-                        if (ledSystem != null) { ledSystem.BackColor = System.Drawing.Color.Gray; ledSystem.Invalidate(); }
-                        if (ledComm != null) { ledComm.BackColor = System.Drawing.Color.Gray; ledComm.Invalidate(); }
-                        UpdateSystemHealthTooltip();
-                    }
+                    SetHealthLedsUnknownState();
                     return;
                 }
 
@@ -2158,23 +2313,39 @@ namespace FRCM
                 Console.WriteLine($"[FRCM] Health check error ({_healthCheckFailures}/{HEALTH_GRAY_THRESHOLD}): {ex.Message}");
                 if (_healthCheckFailures < HEALTH_GRAY_THRESHOLD)
                     return; // Keep last known LED state
-                // On error after consecutive failures, set LEDs to gray (unknown state)
-                if (InvokeRequired)
-                {
-                    Invoke(new Action(() =>
-                    {
-                        if (ledSystem != null) { ledSystem.BackColor = System.Drawing.Color.Gray; ledSystem.Invalidate(); }
-                        if (ledComm != null) { ledComm.BackColor = System.Drawing.Color.Gray; ledComm.Invalidate(); }
-                        UpdateSystemHealthTooltip();
-                    }));
-                }
-                else
-                {
-                    if (ledSystem != null) { ledSystem.BackColor = System.Drawing.Color.Gray; ledSystem.Invalidate(); }
-                    if (ledComm != null) { ledComm.BackColor = System.Drawing.Color.Gray; ledComm.Invalidate(); }
-                    UpdateSystemHealthTooltip();
-                }
+                // On error after consecutive failures, turn LEDs off/gray (unknown state) without altering BackColor
+                SetHealthLedsUnknownState();
             }
+        }
+
+        private static void SetSafetyLedState(LedIndicator? led, bool isOn, System.Drawing.Color color)
+        {
+            if (led == null)
+                return;
+
+            if (led.BackColor != System.Drawing.Color.Transparent)
+                led.BackColor = System.Drawing.Color.Transparent;
+
+            if (led.IsOn != isOn)
+                led.IsOn = isOn;
+
+            if (led.LedColor != color)
+                led.LedColor = color;
+        }
+
+        private void SetHealthLedsUnknownState()
+        {
+            Action apply = () =>
+            {
+                SetSafetyLedState(ledSystem, false, System.Drawing.Color.Gray);
+                SetSafetyLedState(ledComm, false, System.Drawing.Color.Gray);
+                UpdateSystemHealthTooltip();
+            };
+
+            if (InvokeRequired)
+                Invoke(apply);
+            else
+                apply();
         }
 
         /// <summary>
@@ -2234,25 +2405,21 @@ namespace FRCM
             // System Health LED - Synced with Relay 2 (based on active health faults)
             // Green = no active faults (Relay 2 OFF), Red = has active faults (Relay 2 ON)
             bool hasActiveFaults = _activeHealthFaults != null && _activeHealthFaults.Count > 0;
-            if (hasActiveFaults != _lastSystemHealthFault)
+            var desiredSystemColor = hasActiveFaults ? System.Drawing.Color.Red : System.Drawing.Color.LimeGreen;
+            if (hasActiveFaults != _lastSystemHealthFault ||
+                (ledSystem != null && (!ledSystem.IsOn || ledSystem.LedColor != desiredSystemColor || ledSystem.BackColor != System.Drawing.Color.Transparent)))
             {
-                if (ledSystem != null)
-                {
-                    ledSystem.IsOn = true;
-                    ledSystem.LedColor = hasActiveFaults ? System.Drawing.Color.Red : System.Drawing.Color.LimeGreen;
-                }
+                SetSafetyLedState(ledSystem, true, desiredSystemColor);
                 _lastSystemHealthFault = hasActiveFaults;
             }
 
             // DTS Communication LED - Green if responsive, Red if not
             bool dtsResponsive = health.DtsResponsive;
-            if (dtsResponsive != _lastDtsCommState)
+            var desiredCommColor = dtsResponsive ? System.Drawing.Color.LimeGreen : System.Drawing.Color.Red;
+            if (dtsResponsive != _lastDtsCommState ||
+                (ledComm != null && (!ledComm.IsOn || ledComm.LedColor != desiredCommColor || ledComm.BackColor != System.Drawing.Color.Transparent)))
             {
-                if (ledComm != null)
-                {
-                    ledComm.IsOn = true;
-                    ledComm.LedColor = dtsResponsive ? System.Drawing.Color.LimeGreen : System.Drawing.Color.Red;
-                }
+                SetSafetyLedState(ledComm, true, desiredCommColor);
                 _lastDtsCommState = dtsResponsive;
             }
 
@@ -2388,16 +2555,58 @@ namespace FRCM
 
         private void SetupRoleBasedUI()
         {
-            // Admin menu is hidden for all users
+            bool isManufacturer = _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase);
+            bool isAdminOrManufacturer = _loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) || isManufacturer;
+
+            // Category 1: Manufacturer Exclusive Tools (Strictly HIDDEN for Admin & User UI)
+            atpToolStripMenuItem.Visible = isManufacturer;
+
+            // DTS Configuration under Admin menu (Accessible to Manufacturer ONLY - Disabled for Admin & User)
+            adminDtsConfigurationToolStripMenuItem.Visible = isAdminOrManufacturer;
+            adminDtsConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            adminDtsHardwareConfigToolStripMenuItem.Enabled = isManufacturer;
+            adminTemperatureCorrectionToolStripMenuItem.Enabled = isManufacturer;
+            adminLightConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            adminDtsNetworkConfigToolStripMenuItem.Visible = false;
+            adminDtsNetworkConfigToolStripMenuItem.Enabled = isManufacturer;
+
+            // Category 2: System & Device Management (Manufacturer ONLY - Disabled for Admin & User)
+            iPConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            usbConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            systemConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            resetAllConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            saveConfigurationFileToolStripMenuItem.Enabled = isManufacturer;
+            loadConfigurationFileToolStripMenuItem.Enabled = isManufacturer;
+            updateFRMCToolStripMenuItem.Enabled = isManufacturer;
+
+            // Category 3: Operational & Site Configuration (Admin & Manufacturer access, User disabled)
+            channelZoneConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer;
+            clockConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer;
+            logConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer;
+
+            // Category 4: Audit Trail & Event History (Admin & Manufacturer access, User disabled)
+            auditTrailToolStripMenuItem1.Enabled = isAdminOrManufacturer;
+            eventListToolStripMenuItem1.Enabled = isAdminOrManufacturer;
+
+            // Monitoring & Relays: Relay mapping (Admin & Manufacturer access, User disabled)
+            relayMappingToolStripMenuItem.Enabled = isAdminOrManufacturer;
+
+            // Category 5: Live Operations & Monitoring (Accessible to all roles)
+            activeAlarmToolStripMenuItem.Enabled = true;
+
+            // User Management & System Health (Admin & Manufacturer access, User disabled)
+            userManagementToolStripMenuItem.Enabled = isAdminOrManufacturer;
+            systemHealthToolStripMenuItem.Enabled = isAdminOrManufacturer;
             adminToolStripMenuItem.Visible = true;
         }
 
         private void userManagementToolStripMenuItem_Click(object? sender, EventArgs e)
         {
-            // Only allow admins to access user management
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            // Only allow admins and manufacturers to access user management
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Access Denied.\n\nOnly administrators can access user management.",
+                MessageBox.Show("Access Denied.\n\nOnly administrators and manufacturers can access user management.",
                     "Access Denied",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -2406,7 +2615,7 @@ namespace FRCM
 
             try
             {
-                using (var userMgmtForm = new UserManagementForm(_wsClient))
+                using (var userMgmtForm = new UserManagementForm(_wsClient, _loginRole))
                 {
                     userMgmtForm.ShowDialog(this);
                 }
@@ -2422,6 +2631,13 @@ namespace FRCM
 
         private void systemConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access System Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 UpdateStatus("🔧 Opening System Configuration...");
@@ -2446,6 +2662,14 @@ namespace FRCM
 
         private void logConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly Administrators and the Manufacturer can access Log Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 UpdateStatus("📝 Opening Log Configuration...");
@@ -2470,6 +2694,13 @@ namespace FRCM
 
         private void systemHealthToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (_loginRole.Equals("User", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nRegular users cannot access the System Health Monitor.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 UpdateStatus("📊 Opening System Health Monitor...");
@@ -2490,6 +2721,14 @@ namespace FRCM
 
         private void relayMappingToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nRegular users cannot access Relay Mapping.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 UpdateStatus("🔌 Opening Relay Mapping...");
@@ -2514,6 +2753,13 @@ namespace FRCM
 
         private void atpToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access Acceptance Test Procedures (ATP).",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 UpdateStatus("📋 Opening ATP Form...");
@@ -2581,8 +2827,43 @@ namespace FRCM
             }
         }
 
+        private void updateFRMCToolStripMenuItem_Click(object? sender, EventArgs e)
+        {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can update FRMC.",
+                    "Access Denied",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (isMonitoring)
+            {
+                MessageBox.Show("Please stop measurement before updating FRMC.",
+                    "Measurement Active",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            using var updateForm = new FRCM.View.FormUpdateFrmc(_wsClient, expected => _isOtaRestartExpected = expected);
+            if (updateForm.ShowDialog(this) == DialogResult.OK)
+            {
+                UpdateStatus($"✅ FRMC updated via {updateForm.PackageFileName} (Version: {updateForm.UpdatedVersion})");
+            }
+        }
+
         private void eventListToolStripMenuItem1_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nRegular users cannot access Event History.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 using (var eventHistoryForm = new EventHistoryForm(_wsClient))
@@ -2601,11 +2882,12 @@ namespace FRCM
 
         private void auditTrailToolStripMenuItem1_Click(object? sender, EventArgs e)
         {
-            // Only allow admins to access audit trail
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            // Allow admins and manufacturers to access audit trail
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Access Denied.\n\nOnly administrators can view the audit trail.",
-                    "Admin Access Required",
+                MessageBox.Show("Access Denied.\n\nOnly administrators and manufacturers can view the audit trail.",
+                    "Access Denied",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
                 return;
@@ -2911,6 +3193,45 @@ namespace FRCM
                                         ? errProp.GetString() ?? "Failed to update DTS connection settings"
                                         : "Failed to update DTS connection settings";
                                     ipConfigInstance.OnUpdateDtsConnectionFailure(error);
+                                }
+                            }
+                        }
+                        return;
+                    }
+
+                    // -------- DISCOVER DTS IP RESPONSE --------
+                    if (msgTypeStr == "DiscoverDtsIp_response")
+                    {
+                        if (json.TryGetProperty("Payload", out var payload))
+                        {
+                            bool success = payload.TryGetProperty("Success", out var sProp) && sProp.GetBoolean();
+                            var ipConfigInstance = FormIpConfiguration.Instance;
+
+                            if (success)
+                            {
+                                string ip = payload.TryGetProperty("IpAddress", out var ipProp) ? ipProp.GetString() ?? "" : "";
+                                string mac = payload.TryGetProperty("MacAddress", out var macProp) ? macProp.GetString() ?? "" : "";
+                                bool portOpen = payload.TryGetProperty("Port3000Open", out var pProp) && pProp.GetBoolean();
+                                string iface = payload.TryGetProperty("Interface", out var ifProp) ? ifProp.GetString() ?? "" : "";
+
+                                UpdateStatus($"🟢 [Discovery] DTS hardware discovered on wire: IP {ip} (MAC: {mac})");
+
+                                if (ipConfigInstance != null && !ipConfigInstance.IsDisposed)
+                                {
+                                    ipConfigInstance.OnDtsDiscovered(ip, mac, portOpen, iface);
+                                }
+                            }
+                            else
+                            {
+                                string error = payload.TryGetProperty("Error", out var errProp)
+                                    ? errProp.GetString() ?? "DTS hardware discovery failed"
+                                    : "DTS hardware discovery failed";
+
+                                UpdateStatus($"❌ [Discovery] {error}");
+
+                                if (ipConfigInstance != null && !ipConfigInstance.IsDisposed)
+                                {
+                                    ipConfigInstance.OnDtsDiscoveryFailure(error);
                                 }
                             }
                         }
@@ -4373,19 +4694,32 @@ namespace FRCM
             // Keep top-level Configuration menu accessible so Temperature Correction can be opened during active measurement
             Configuration.Enabled = true;
 
+            bool isManufacturer = _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase);
+
+            bool isAdminOrManufacturer = _loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) || isManufacturer;
+
             // Disable configuration menus that must not be changed during active measurement
-            channelZoneConfigurationToolStripMenuItem.Enabled = enabled;
-            usbConfigurationToolStripMenuItem.Enabled = enabled;
-            dtsCalibrationToolStripMenuItem.Enabled = enabled;
-            loadConfigurationFileToolStripMenuItem.Enabled = enabled;
-            saveConfigurationFileToolStripMenuItem.Enabled = enabled;
-            iPConfigurationToolStripMenuItem.Enabled = enabled;
+            channelZoneConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer && enabled;
+            clockConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer;
+            usbConfigurationToolStripMenuItem.Enabled = isManufacturer && enabled;
+            loadConfigurationFileToolStripMenuItem.Enabled = isManufacturer && enabled;
+            saveConfigurationFileToolStripMenuItem.Enabled = isManufacturer && enabled;
+            iPConfigurationToolStripMenuItem.Enabled = isManufacturer && enabled;
 
-            // Temperature correction is allowed during active measurement (matches Upper Software)
-            temperatureCorrectionToolStripMenuItem.Enabled = true;
+            atpToolStripMenuItem.Visible = isManufacturer;
+            atpToolStripMenuItem.Enabled = isManufacturer;
 
-            // Disable/Enable System Configuration in Admin menu
-            systemConfigurationToolStripMenuItem.Enabled = enabled;
+            // DTS Configuration under Admin menu (Manufacturer only)
+            adminDtsConfigurationToolStripMenuItem.Enabled = isManufacturer;
+            adminDtsHardwareConfigToolStripMenuItem.Enabled = isManufacturer && enabled;
+            adminTemperatureCorrectionToolStripMenuItem.Enabled = isManufacturer;
+            adminLightConfigurationToolStripMenuItem.Enabled = isManufacturer && enabled;
+            adminDtsNetworkConfigToolStripMenuItem.Visible = false;
+            adminDtsNetworkConfigToolStripMenuItem.Enabled = isManufacturer && enabled;
+
+            // Disable/Enable System Configuration in Admin menu (Manufacturer only) and Log Configuration (Admin & Manufacturer)
+            systemConfigurationToolStripMenuItem.Enabled = isManufacturer && enabled;
+            logConfigurationToolStripMenuItem.Enabled = isAdminOrManufacturer && enabled;
         }
 
         protected override async void OnFormClosing(FormClosingEventArgs e)
@@ -5829,6 +6163,14 @@ namespace FRCM
 
         private async void channelZoneConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nRegular users cannot access Channel and Zone Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("⚙ Opening Channel/Zone Configuration...");
             using (var f = new FormChannelZoneConfig(_configurationService, _loginRole, _ChannelClient))
             {
@@ -6729,9 +7071,9 @@ namespace FRCM
 
         private async void loadConfigurationFileToolStripMenuItem_Click(object? sender, EventArgs e)
         {
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Access Denied.\n\nOnly administrators can load all configurations.",
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can load configuration snapshots.",
                     "Access Denied",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -7567,9 +7909,9 @@ namespace FRCM
 
         private void saveConfigurationFileToolStripMenuItem_Click(object? sender, EventArgs e)
         {
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Access Denied.\n\nOnly administrators can save all configurations.",
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can save complete configuration snapshots.",
                     "Access Denied",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -7630,14 +7972,11 @@ namespace FRCM
             string key = $"Channel {uiChannelId}";
 
             var cfg = _configurationService.GetChannelConfig(key);
-            if (cfg != null)
-            {
-                ledChannelEnabled.IsOn = cfg.IsEnabled;
-            }
-            else
-            {
-                ledChannelEnabled.IsOn = false;
-            }
+            bool isEnabled = cfg?.IsEnabled ?? false;
+
+            ledChannelEnabled.IsOn = isEnabled;
+            ledChannelEnabled.Invalidate();
+            _lastChannelEnabledState = isEnabled;
         }
 
 
@@ -7728,6 +8067,13 @@ namespace FRCM
 
         private void iPConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access IP Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("Opening IP Configuration...");
 
             if (FormIpConfiguration.Instance == null || FormIpConfiguration.Instance.IsDisposed)
@@ -7755,6 +8101,13 @@ namespace FRCM
 
         private void usbConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access USB Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("Opening USB Configuration...");
 
             if (FormUsbConfiguration.Instance == null || FormUsbConfiguration.Instance.IsDisposed)
@@ -7782,6 +8135,13 @@ namespace FRCM
 
         private void dtsCalibrationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access DTS Hardware Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("Opening DTS Hardware Configuration...");
 
             if (FormDtsCalibration.Instance == null || FormDtsCalibration.Instance.IsDisposed)
@@ -7809,6 +8169,13 @@ namespace FRCM
 
         private void temperatureCorrectionToolStripMenuItem_Click(object? sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access Temperature Correction.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("Opening Temperature Correction...");
 
             if (FormTemperatureCorrection.Instance == null || FormTemperatureCorrection.Instance.IsDisposed)
@@ -7823,6 +8190,21 @@ namespace FRCM
                 form.TemperatureCorrectionClosed += () =>
                 {
                     UpdateStatus("Temperature Correction closed");
+                };
+
+                form.TemperatureCorrectionApplied += (ch, dists, temps) =>
+                {
+                    if (this.InvokeRequired)
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate
+                        {
+                            ApplyTemperatureCorrectionToMainGraph(ch, dists, temps);
+                        });
+                    }
+                    else
+                    {
+                        ApplyTemperatureCorrectionToMainGraph(ch, dists, temps);
+                    }
                 };
 
                 form.ChannelDataRequest = (ch) =>
@@ -7874,13 +8256,96 @@ namespace FRCM
             }
         }
 
+        private void lightConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
+        {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access Light Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            UpdateStatus("Opening Light Configuration (Laser parameter setting)...");
+
+            if (FormLightConfiguration.Instance == null || FormLightConfiguration.Instance.IsDisposed)
+            {
+                var form = new FormLightConfiguration(_wsClient, _loginRole);
+
+                form.OperationStatus += msg =>
+                {
+                    UpdateStatus(msg);
+                };
+
+                form.LightConfigurationClosed += () =>
+                {
+                    UpdateStatus("Light Configuration closed");
+                };
+
+                form.Show(this);
+            }
+            else
+            {
+                FormLightConfiguration.Instance.Show();
+                FormLightConfiguration.Instance.BringToFront();
+            }
+        }
+
+        private void adminDtsNetworkConfigToolStripMenuItem_Click(object? sender, EventArgs e)
+        {
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can access IP Configuration of DTS.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            UpdateStatus("Opening IP Configuration of DTS...");
+
+            if (FormDtsNetworkConfiguration.Instance == null || FormDtsNetworkConfiguration.Instance.IsDisposed)
+            {
+                var form = new FormDtsNetworkConfiguration(_wsClient, _loginRole);
+
+                form.OperationStatus += msg =>
+                {
+                    UpdateStatus(msg);
+                };
+
+                form.DtsNetworkConfigurationClosed += () =>
+                {
+                    UpdateStatus("IP Configuration of DTS closed");
+                };
+
+                form.Show(this);
+            }
+            else
+            {
+                FormDtsNetworkConfiguration.Instance.Show();
+                FormDtsNetworkConfiguration.Instance.BringToFront();
+            }
+        }
+
+        private void ApplyTemperatureCorrectionToMainGraph(int ch, double[] dists, double[] temps)
+        {
+            if (dists == null || temps == null || dists.Length == 0) return;
+
+            // 1. Update the channel graph cache
+            _channelGraphCache[ch] = (new List<double>(dists), new List<double>(temps));
+
+            // 2. If the user currently has this channel selected, refresh the main graph immediately
+            if (_selectedChannelId == ch)
+            {
+                InitializeGraph();
+                UpdateStatus($"Temperature correction applied to Channel {ch} ({temps[0]:F1}°C)");
+            }
+        }
+
 
         private async void resetAllConfigurationToolStripMenuItem_Click(object? sender, EventArgs e)
         {
-            // Only allow admins to reset configuration
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            // Only allow manufacturer to reset configuration
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Access Denied.\n\nOnly administrators can reset all configurations.",
+                MessageBox.Show("Access Denied.\n\nOnly the Manufacturer can reset all configurations.",
                     "Access Denied",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -7917,7 +8382,38 @@ namespace FRCM
                     // DO NOT manually recreate zones
                     await _configurationService.LoadConfigurationAsync();
 
+                    // Clear cached channel/zone states and alarm tracking sets
+                    _zoneStateCache.Clear();
+                    _channelStateCache.Clear();
+                    _channelsWithAlarm.Clear();
+                    _channelsWithFiberBreak.Clear();
+                    _channelsWithAnyAlarm.Clear();
+                    _zonesWithAlarm.Clear();
+                    _loggedChannelAlarms.Clear();
+                    _loggedZoneAlarms.Clear();
+                    _gridPointsCache.Clear();
+
                     InitializeChannelTree();
+
+                    // Reset channel/zone selection and clear information grids
+                    _selectedChannelId = -1;
+                    _selectedZoneId = -1;
+                    _selectedZoneStartPosition = null;
+                    _selectedZoneEndPosition = null;
+                    lblChannelName.Text = string.Empty;
+                    dataGridViewZone.Rows.Clear();
+                    dataGridView1.RowCount = 0;
+
+                    // Turn OFF Channel Information LEDs and sync cached LED state flags
+                    if (ledChannelEnabled != null) { ledChannelEnabled.IsOn = false; ledChannelEnabled.Invalidate(); }
+                    if (ledChannelAlarm != null) { ledChannelAlarm.IsOn = false; ledChannelAlarm.Invalidate(); }
+                    if (ledFiberBreak != null) { ledFiberBreak.IsOn = false; ledFiberBreak.Invalidate(); }
+                    _lastChannelEnabledState = false;
+                    _lastChannelAlarmState = false;
+                    _lastFiberBreakState = false;
+
+                    // Resync Safety Active Alarm LED (clears stale red alarm indicator)
+                    UpdateSafetyActiveAlarmLed();
 
                     MessageBox.Show(
                         "All configurations have been reset to default.\n\n" +
@@ -7926,14 +8422,6 @@ namespace FRCM
                         "Reset Complete",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
-
-                    await RefreshCurrentInformationTab();
-
-                    // Force LED update: _lastChannelEnabledState may still reflect the
-                    // pre-reset (enabled) state. After reset all channels are disabled,
-                    // so re-evaluate the indicator for the currently selected channel.
-                    if (_selectedChannelId != -1)
-                        UpdateChannelHeader(_selectedChannelId);
                 }
                 else
                 {
@@ -7962,6 +8450,14 @@ namespace FRCM
 
         private void clockConfigurationToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) &&
+                !_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Access Denied.\n\nRegular users cannot access Clock Configuration.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             UpdateStatus("Opening Clock Configuration...");
             using (var dlg = new ClockConfigurationPopup(_wsClient))
             {

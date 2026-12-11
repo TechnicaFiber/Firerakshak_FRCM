@@ -67,6 +67,7 @@ namespace FRCM.View
         private TextBox txtDtsIP;
         private TextBox txtDtsPort;
         private Button btnSaveDtsConnection;
+        private Button btnDiscoverDts;
 
         // ================= PERSISTED VALUES =================
         private static string _lastCurrentFrmcIp = "";
@@ -74,6 +75,33 @@ namespace FRCM.View
         private static string _lastCurrentNetraIp = "";
         private static string _lastNewNetraIp = "";
         private string _dtscmIp = "";
+
+        // Pending IP migration tracking (used when Retry reconnects after changing eth0 IP)
+        public static string? PendingNewFrmcIp { get; private set; }
+        public static string? PreviousFrmcIp { get; private set; }
+
+        public static void ClearPendingIpMigration()
+        {
+            PendingNewFrmcIp = null;
+            PreviousFrmcIp = null;
+        }
+
+        public void NotifyReconnectedToNewIp(string newIp)
+        {
+            if (IsDisposed)
+                return;
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => NotifyReconnectedToNewIp(newIp)));
+                return;
+            }
+
+            _lastCurrentFrmcIp = newIp;
+            txtCurrentIP.Text = newIp;
+            AppendOutput($"Reconnected to FRMC at new IP: {newIp}");
+            IpOperationStatus?.Invoke($"Reconnected to FRMC at {newIp}");
+        }
 
         public event Action? IpConfigurationClosed;
         public event Action<string>? IpOperationStatus;
@@ -164,7 +192,7 @@ namespace FRCM.View
             btnGetIP = CreateButton("Get IP");
             btnGetIP.Click += BtnGetIP_Click;
 
-            btnSetIP = CreateButton("Set IP", _loginRole == "Admin");
+            btnSetIP = CreateButton("Set IP", _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase));
             btnSetIP.Click += BtnSetPersistentIP_Click;
 
             txtCurrentIP = new TextBox { ReadOnly = true, Dock = DockStyle.Fill, Margin = new Padding(4) };
@@ -215,7 +243,7 @@ namespace FRCM.View
 
             var grpNetra1 = new GroupBox
             {
-                Text = "Netra1 IP",
+                Text = "Netra IP",
                 Dock = DockStyle.Fill,
                 Padding = new Padding(10),
                 AutoSize = true,
@@ -225,72 +253,21 @@ namespace FRCM.View
             grpNetra1.Controls.Add(netra1Layout);
 
             root.Controls.Add(grpNetra1, 0, 0);
+            root.SetColumnSpan(grpNetra1, 2);
 
-            // ================= NETRA2 IP =================
+            // ================= NETRA2 IP (Hidden from GUI - keep controls initialized for existing handlers) =================
             btnGetNetraIP = CreateButton("Get IP");
             btnGetNetraIP.Click += BtnGetNetraIP_Click;
 
-            btnSetNetraIP = CreateButton("Set IP", _loginRole == "Admin");
+            btnSetNetraIP = CreateButton("Set IP", _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase));
             btnSetNetraIP.Click += BtnSetPersistentNetraIP_Click;
 
             txtCurrentNetraIP = new TextBox { ReadOnly = true, Dock = DockStyle.Fill, Margin = new Padding(4) };
             txtNewNetraIP = new TextBox { Dock = DockStyle.Fill, MaxLength = 15, Margin = new Padding(4) };
-
-            var netra2Layout = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 3,
-                RowCount = 7,
-                Padding = new Padding(8),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink
-            };
-
-            netra2Layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));    // Labels
-            netra2Layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120F)); // Buttons (Fixed width for consistency)
-            netra2Layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); // Textboxes (Fills remainder)
-
-            netra2Layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            netra2Layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-            netra2Layout.Controls.Add(CreateAlignedLabel("Current IP:"), 0, 0);
-            netra2Layout.Controls.Add(btnGetNetraIP, 1, 0);
-            netra2Layout.Controls.Add(txtCurrentNetraIP, 2, 0);
-
-            netra2Layout.Controls.Add(CreateAlignedLabel("New IP:"), 0, 1);
-            netra2Layout.Controls.Add(btnSetNetraIP, 1, 1);
-            netra2Layout.Controls.Add(txtNewNetraIP, 2, 1);
-
-            // Subnet
-            netra2Layout.Controls.Add(CreateAlignedLabel("Current Subnet:"), 0, 3);
             txtCurrentNetraSubnet = new TextBox { ReadOnly = true, Dock = DockStyle.Fill };
-            netra2Layout.Controls.Add(txtCurrentNetraSubnet, 2, 3);
-
-            netra2Layout.Controls.Add(CreateAlignedLabel("New Subnet:"), 0, 4);
             txtNewNetraSubnet = new TextBox { Dock = DockStyle.Fill };
-            netra2Layout.Controls.Add(txtNewNetraSubnet, 2, 4);
-
-            // Gateway
-            netra2Layout.Controls.Add(CreateAlignedLabel("Current Gateway:"), 0, 5);
             txtCurrentNetraGateway = new TextBox { ReadOnly = true, Dock = DockStyle.Fill };
-            netra2Layout.Controls.Add(txtCurrentNetraGateway, 2, 5);
-
-            netra2Layout.Controls.Add(CreateAlignedLabel("New Gateway:"), 0, 6);
             txtNewNetraGateway = new TextBox { Dock = DockStyle.Fill };
-            netra2Layout.Controls.Add(txtNewNetraGateway, 2, 6);
-
-            var grpNetra2 = new GroupBox
-            {
-                Text = "Netra2 IP",
-                Dock = DockStyle.Fill,
-                Padding = new Padding(10),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = new Padding(5)
-            };
-            grpNetra2.Controls.Add(netra2Layout);
-
-            root.Controls.Add(grpNetra2, 1, 0);
 
             // ================= PORT CONFIGURATION (Admin Only) =================
             var portConfigLayout = new TableLayoutPanel
@@ -312,10 +289,10 @@ namespace FRCM.View
             portConfigLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // Row 0: Refresh and Save buttons
-            btnRefreshPorts = CreateButton("Refresh Available Ports", _loginRole == "Admin");
+            btnRefreshPorts = CreateButton("Refresh Available Ports", _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase));
             btnRefreshPorts.Click += BtnRefreshPorts_Click;
 
-            btnSavePortConfig = CreateButton("Save Port Configuration", _loginRole == "Admin");
+            btnSavePortConfig = CreateButton("Save Port Configuration", _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase));
             btnSavePortConfig.Click += BtnSavePortConfig_Click;
 
             portConfigLayout.Controls.Add(btnRefreshPorts, 0, 0);
@@ -323,29 +300,24 @@ namespace FRCM.View
             portConfigLayout.Controls.Add(btnSavePortConfig, 2, 0);
             portConfigLayout.SetColumnSpan(btnSavePortConfig, 2);
 
-            // Row 1: NETRA1 dropdown
-            portConfigLayout.Controls.Add(CreateAlignedLabel("NETRA1 Port:"), 0, 1);
+            // Row 1: NETRA dropdown (full width; NETRA2 port stays off-screen for backend role payload)
+            portConfigLayout.Controls.Add(CreateAlignedLabel("NETRA Port:"), 0, 1);
             cmbNetra1Port = new ComboBox
             {
                 Dock = DockStyle.Fill,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Enabled = _loginRole == "Admin",
+                Enabled = _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase),
                 Margin = new Padding(4),
                 Font = new Font("Segoe UI", 10F) // Slightly larger font to match button height
             };
             portConfigLayout.Controls.Add(cmbNetra1Port, 1, 1);
+            portConfigLayout.SetColumnSpan(cmbNetra1Port, 3);
 
-            // Row 1: NETRA2 dropdown
-            portConfigLayout.Controls.Add(CreateAlignedLabel("NETRA2 Port:"), 2, 1);
             cmbNetra2Port = new ComboBox
             {
-                Dock = DockStyle.Fill,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Enabled = _loginRole == "Admin",
-                Margin = new Padding(4),
-                Font = new Font("Segoe UI", 10F) // Slightly larger font to match button height
+                Enabled = _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase)
             };
-            portConfigLayout.Controls.Add(cmbNetra2Port, 3, 1);
 
             var grpPortConfig = new GroupBox
             {
@@ -365,7 +337,7 @@ namespace FRCM.View
             var dtsConnectionLayout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 5,
+                ColumnCount = 6,
                 RowCount = 1,
                 Padding = new Padding(8),
                 AutoSize = true,
@@ -373,23 +345,29 @@ namespace FRCM.View
             };
 
             dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));    // "DTS IP Address:"
-            dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F)); // txtDtsIP
+            dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F)); // txtDtsIP
             dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));    // "DTS Port:"
-            dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F)); // txtDtsPort
+            dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15F)); // txtDtsPort
+            dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));    // btnDiscoverDts
             dtsConnectionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));    // btnSaveDtsConnection
 
             dtsConnectionLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             txtDtsIP = new TextBox { Dock = DockStyle.Fill, MaxLength = 15, Margin = new Padding(4) };
             txtDtsPort = new TextBox { Dock = DockStyle.Fill, MaxLength = 5, Margin = new Padding(4) };
-            btnSaveDtsConnection = CreateButton("Save DTS Settings", _loginRole == "Admin");
+
+            btnDiscoverDts = CreateButton("Auto-Discover DTS IP");
+            btnDiscoverDts.Click += BtnDiscoverDts_Click;
+
+            btnSaveDtsConnection = CreateButton("Save DTS Settings", _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase));
             btnSaveDtsConnection.Click += BtnSaveDtsConnection_Click;
 
             dtsConnectionLayout.Controls.Add(CreateAlignedLabel("DTS IP Address:"), 0, 0);
             dtsConnectionLayout.Controls.Add(txtDtsIP, 1, 0);
             dtsConnectionLayout.Controls.Add(CreateAlignedLabel("DTS Port:"), 2, 0);
             dtsConnectionLayout.Controls.Add(txtDtsPort, 3, 0);
-            dtsConnectionLayout.Controls.Add(btnSaveDtsConnection, 4, 0);
+            dtsConnectionLayout.Controls.Add(btnDiscoverDts, 4, 0);
+            dtsConnectionLayout.Controls.Add(btnSaveDtsConnection, 5, 0);
 
             var grpDtsConnection = new GroupBox
             {
@@ -452,8 +430,8 @@ namespace FRCM.View
 
         private async void BtnGetIP_Click(object sender, EventArgs e)
         {
-            AppendOutput("Requesting Netra1 IP via WebSocket...");
-            IpOperationStatus?.Invoke("Requesting Netra1 IP...");
+            AppendOutput("Requesting Netra IP via WebSocket...");
+            IpOperationStatus?.Invoke("Requesting Netra IP...");
 
             var msg = new WebSocketMessage
             {
@@ -492,9 +470,9 @@ namespace FRCM.View
             txtCurrentGateway.Text = gateway;
 
             AppendOutput($"IP: {ip}, Subnet: {subnet}, Gateway: {gateway}");
-            IpOperationStatus?.Invoke($"Netra1 Config received: {ip} | {subnet} | {gateway}");
+            IpOperationStatus?.Invoke($"Netra Config received: {ip} | {subnet} | {gateway}");
         }
-        // ================= SET NETRA1 IP =================
+        // ================= SET NETRA IP =================
 
         public void OnSetIpSuccess()
         {
@@ -504,11 +482,11 @@ namespace FRCM.View
                 return;
             }
 
-            AppendOutput("Netra1 IP updated successfully");
-            IpOperationStatus?.Invoke("Netra1 IP updated successfully");
+            AppendOutput("Netra IP updated successfully");
+            IpOperationStatus?.Invoke("Netra IP updated successfully");
 
             MessageBox.Show(
-                "Netra1 IP updated successfully.",
+                "Netra IP updated successfully.",
                 "Success",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information
@@ -524,8 +502,8 @@ namespace FRCM.View
                 return;
             }
 
-            AppendOutput($"Failed to update Netra1 IP: {message}");
-            IpOperationStatus?.Invoke($"Netra1 IP update failed: {message}");
+            AppendOutput($"Failed to update Netra IP: {message}");
+            IpOperationStatus?.Invoke($"Netra IP update failed: {message}");
 
             MessageBox.Show(message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -661,7 +639,7 @@ namespace FRCM.View
 
         private async void BtnSavePortConfig_Click(object? sender, EventArgs e)
         {
-            if (_loginRole != "Admin")
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
                 MessageBox.Show("Only Admin users can configure ports.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -669,18 +647,25 @@ namespace FRCM.View
             }
 
             var netra1 = cmbNetra1Port.SelectedItem as InterfaceInfo;
-            var netra2 = cmbNetra2Port.SelectedItem as InterfaceInfo;
-
-            if (netra1 == null || netra2 == null)
+            if (netra1 == null)
             {
-                MessageBox.Show("Please select both NETRA1 and NETRA2 ports.",
+                MessageBox.Show("Please select the NETRA port.",
                     "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            if (netra1.MacAddress == netra2.MacAddress && !string.IsNullOrEmpty(netra1.MacAddress))
+            // FRMC backend requires a distinct secondary interface for ConfigureEthernetRoles
+            var netra2 = cmbNetra2Port.SelectedItem as InterfaceInfo;
+            if (netra2 == null ||
+                (netra1.MacAddress == netra2.MacAddress && !string.IsNullOrEmpty(netra1.MacAddress)))
             {
-                MessageBox.Show("NETRA1 and NETRA2 cannot use the same port.",
+                netra2 = _availableInterfaces.FirstOrDefault(i =>
+                    !string.Equals(i.MacAddress, netra1.MacAddress, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (netra2 == null)
+            {
+                MessageBox.Show("A second available Ethernet interface is required by FRMC to save port configuration.",
                     "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -768,7 +753,7 @@ namespace FRCM.View
 
         private async Task HandleSetPersistentIpAsync(bool isNetra1)
         {
-            if (_loginRole != "Admin")
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
                 MessageBox.Show("Only Admin users can change IP configuration.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -789,22 +774,42 @@ namespace FRCM.View
             string newIp = isNetra1 ? txtNewIP.Text.Trim() : txtNewNetraIP.Text.Trim();
             string subnet = isNetra1 ? txtNewSubnet.Text.Trim() : txtNewNetraSubnet.Text.Trim();
             string gateway = isNetra1 ? txtNewGateway.Text.Trim() : txtNewNetraGateway.Text.Trim();
+            TextBox ipBox = isNetra1 ? txtNewIP : txtNewNetraIP;
+            TextBox subnetBox = isNetra1 ? txtNewSubnet : txtNewNetraSubnet;
+            TextBox gatewayBox = isNetra1 ? txtNewGateway : txtNewNetraGateway;
 
             if (string.IsNullOrWhiteSpace(newIp) || !IsValidIPv4(newIp))
             {
-                MessageBox.Show("Invalid IP Address");
+                MessageBox.Show("Invalid IP Address", "Network Configuration Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ipBox.Focus();
                 return;
             }
 
-            if (!IsValidIPv4(subnet))
+            if (!NetworkValidationHelper.IsValidSubnetMask(subnet))
             {
-                MessageBox.Show("Invalid Subnet Mask");
+                MessageBox.Show(
+                    "Invalid Subnet Mask!\n\n" +
+                    "Please enter a valid subnet mask.\n" +
+                    "Example: 255.255.255.0",
+                    "Network Configuration Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+
+                subnetBox.Focus();
                 return;
             }
 
-            if (!IsValidIPv4(gateway))
+            if (!NetworkValidationHelper.IsValidLanHostAddress(newIp, subnet, out string ipError))
             {
-                MessageBox.Show("Invalid Gateway");
+                MessageBox.Show(ipError, "Network Configuration Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ipBox.Focus();
+                return;
+            }
+
+            if (!NetworkValidationHelper.IsValidGateway(gateway, newIp, subnet, allowEmpty: true, out string gwError))
+            {
+                MessageBox.Show(gwError, "Network Configuration Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                gatewayBox.Focus();
                 return;
             }
 
@@ -815,6 +820,13 @@ namespace FRCM.View
             }
 
             AppendOutput($"Setting Persistent IP for {selectedPort.InterfaceName} to {newIp}...");
+
+            if (isNetra1)
+            {
+                PreviousFrmcIp = Program.FrmcHost;
+                PendingNewFrmcIp = newIp;
+                _lastNewFrmcIp = newIp;
+            }
 
             var msg = new WebSocketMessage
             {
@@ -858,17 +870,14 @@ namespace FRCM.View
                 return;
             }
 
+            ClearPendingIpMigration();
             AppendOutput($"Error: {error}");
             IpOperationStatus?.Invoke($"Persistent IP failure: {error}");
 
             MessageBox.Show(error, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
-        private bool IsValidIPv4(string value)
-        {
-            var parts = value.Split('.');
-            return parts.Length == 4 && parts.All(p => byte.TryParse(p, out _));
-        }
+        private bool IsValidIPv4(string value) => NetworkValidationHelper.IsValidIPv4(value);
 
         public void OnAvailableInterfacesReceived(JsonElement payload)
         {
@@ -984,7 +993,7 @@ namespace FRCM.View
 
         private async void BtnSaveDtsConnection_Click(object? sender, EventArgs e)
         {
-            if (_loginRole != "Admin")
+            if (!_loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
                 MessageBox.Show("Only Admin users can change DTS Connection settings.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -994,9 +1003,13 @@ namespace FRCM.View
             string ip = txtDtsIP.Text.Trim();
             string portStr = txtDtsPort.Text.Trim();
 
-            if (string.IsNullOrWhiteSpace(ip) || !IsValidIPv4(ip))
+            if (!NetworkValidationHelper.IsValidLanIpWithoutSubnet(ip, out string dtsIpError))
             {
-                MessageBox.Show("Please enter a valid DTS IP Address.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(
+                    string.IsNullOrWhiteSpace(ip) ? "Please enter a valid DTS IP Address." : dtsIpError,
+                    "Validation Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
                 return;
             }
 
@@ -1080,6 +1093,78 @@ namespace FRCM.View
 
             AppendOutput($"Failed to update DTS Connection configuration: {error}");
             MessageBox.Show($"Failed to update DTS Connection configuration: {error}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private async void BtnDiscoverDts_Click(object? sender, EventArgs e)
+        {
+            btnDiscoverDts.Enabled = false;
+            AppendOutput("[Discovery] Requesting FRMC to probe physical Ethernet wire for DTS hardware...");
+
+            try
+            {
+                var msg = new WebSocketMessage
+                {
+                    MessageType = "DiscoverDtsIp",
+                    Payload = JsonSerializer.SerializeToElement(new
+                    {
+                        HintIp = txtDtsIP.Text?.Trim()
+                    })
+                };
+
+                await _wsClient.SendAsync(JsonSerializer.Serialize(msg));
+            }
+            catch (Exception ex)
+            {
+                btnDiscoverDts.Enabled = true;
+                AppendOutput($"[Discovery] Failed to send discovery request: {ex.Message}");
+            }
+        }
+
+        public void OnDtsDiscovered(string ip, string mac, bool port3000Open, string iface)
+        {
+            if (InvokeRequired)
+            {
+                Invoke(new Action(() => OnDtsDiscovered(ip, mac, port3000Open, iface)));
+                return;
+            }
+
+            btnDiscoverDts.Enabled = true;
+
+            // Automatically populate discovered IP into the textbox so the operator can review it
+            txtDtsIP.Text = ip;
+            txtDtsPort.Text = "3000";
+
+            AppendOutput($"✅ [Discovery] DTS Hardware Detected on {iface}: IP = {ip}, MAC = {mac}, Port 3000 = {(port3000Open ? "OPEN" : "CLOSED")}");
+
+            MessageBox.Show(
+                $"DTS Hardware was successfully discovered on the physical cable!\n\n" +
+                $"Discovered IP: {ip}\n" +
+                $"MAC Address:   {mac}\n" +
+                $"Interface:     {(string.IsNullOrEmpty(iface) ? "Auto" : iface)}\n" +
+                $"Port 3000:     {(port3000Open ? "OPEN" : "CLOSED")}\n\n" +
+                $"The IP has been loaded into the 'DTS IP Address' field.\n" +
+                $"Please click 'Save DTS Settings' to apply this configuration to FRMC.",
+                "DTS Hardware Discovered",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        public void OnDtsDiscoveryFailure(string error)
+        {
+            if (InvokeRequired)
+            {
+                Invoke(new Action(() => OnDtsDiscoveryFailure(error)));
+                return;
+            }
+
+            btnDiscoverDts.Enabled = true;
+            AppendOutput($"❌ [Discovery] {error}");
+
+            MessageBox.Show(
+                $"DTS Hardware discovery failed:\n\n{error}\n\nPlease check the physical Ethernet cable connection.",
+                "Discovery Failed",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
 
     }

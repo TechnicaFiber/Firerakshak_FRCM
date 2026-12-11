@@ -17,11 +17,10 @@ namespace FRCM
         {
             _channelClient = channelClient;
             _loginRole = loginRole;
-
             this.WindowState = FormWindowState.Maximized;
             InitializeComponent();
             BuildUI();
-            LoadConfiguration();
+            _ = LoadConfigurationAsync();
         }
 
         private void InitializeComponent()
@@ -138,14 +137,14 @@ namespace FRCM
             this.Controls.Add(mainLayout);
 
             // Admin guard: make read-only for non-admin users
-            if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase))
             {
                 if (dgvConfig != null) dgvConfig.ReadOnly = true;
                 if (btnSave != null) btnSave.Enabled = false;
             }
         }
 
-        private async void LoadConfiguration()
+        private async Task LoadConfigurationAsync()
         {
             try
             {
@@ -207,171 +206,27 @@ namespace FRCM
         {
             try
             {
-                if (!string.Equals(_loginRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(_loginRole, "Manufacturer", StringComparison.OrdinalIgnoreCase))
                 {
-                    MessageBox.Show("Access Denied. Only Admin users can modify system configuration.",
+                    MessageBox.Show("Access Denied. Only the Manufacturer can modify system configuration.",
                         "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
                 if (dgvConfig == null) return;
 
-                // Validate and extract values
-                if (!int.TryParse(dgvConfig.Rows[0].Cells["Value"].Value?.ToString(), out int relays) || relays < 1 || relays > 64)
-                {
-                    MessageBox.Show("Number of relays must be between 1 and 64", "Validation Error");
+                if (!TryReadValidatedInputs(out var inputs))
                     return;
-                }
 
-                if (!int.TryParse(dgvConfig.Rows[1].Cells["Value"].Value?.ToString(), out int zones) || zones < 1 || zones > 1000)
-                {
-                    MessageBox.Show("Max zones per channel must be between 1 and 1000", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[2].Cells["Value"].Value?.ToString(), out int polling) || polling < 100)
-                {
-                    MessageBox.Show("DTS polling interval must be at least 100 ms", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[3].Cells["Value"].Value?.ToString(), out int alarmEval) || alarmEval < 100)
-                {
-                    MessageBox.Show("Alarm evaluation interval must be at least 100 ms", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[4].Cells["Value"].Value?.ToString(), out int alarmBroadcast) || alarmBroadcast < 100)
-                {
-                    MessageBox.Show("Alarm broadcast interval must be at least 100 ms", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[5].Cells["Value"].Value?.ToString(), out int healthBroadcast) || healthBroadcast < 100)
-                {
-                    MessageBox.Show("Health broadcast interval must be at least 100 ms", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[6].Cells["Value"].Value?.ToString(), out int timeout) || timeout < 0)
-                {
-                    MessageBox.Show("Auto alarm clear timeout must be 0 or greater", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[7].Cells["Value"].Value?.ToString(), out int rorWindow) || rorWindow < 10 || rorWindow > 300)
-                {
-                    MessageBox.Show("ROR Window Duration must be between 10 and 300 seconds.\n\nRecommended: 30-120 seconds\n- Shorter (30s) = faster detection, more noise\n- Longer (90-120s) = more stable, slower detection",
-                        "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                // Validate DTS Point Resolution
-                if (!double.TryParse(dgvConfig.Rows[8].Cells["Value"].Value?.ToString(), out double dtsPointResolution) || dtsPointResolution < 0.1 || dtsPointResolution > 2.0)
-                {
-                    MessageBox.Show("DTS Point Resolution must be between 0.1 and 2.0 meters.\n\nCommon values: 0.25m, 0.4m, 0.5m, 1.0m\n\nThis must match the DTS device configuration.",
-                        "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                // Validate decimation settings
-                if (!double.TryParse(dgvConfig.Rows[9].Cells["Value"].Value?.ToString(), out double decMediumKm) || decMediumKm < 0.5 || decMediumKm > 20)
-                {
-                    MessageBox.Show("Decimation Medium Threshold must be between 0.5 and 20 km", "Validation Error");
-                    return;
-                }
-
-                if (!double.TryParse(dgvConfig.Rows[10].Cells["Value"].Value?.ToString(), out double decLargeKm) || decLargeKm < 1 || decLargeKm > 30)
-                {
-                    MessageBox.Show("Decimation Large Threshold must be between 1 and 30 km", "Validation Error");
-                    return;
-                }
-
-                if (decLargeKm <= decMediumKm)
-                {
-                    MessageBox.Show("Large Threshold must be greater than Medium Threshold", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[11].Cells["Value"].Value?.ToString(), out int decMediumFactor) || decMediumFactor < 1 || decMediumFactor > 20)
-                {
-                    MessageBox.Show("Decimation Medium Factor must be between 1 and 20\n(1 = no decimation, 5 = take 1 in 5 points)", "Validation Error");
-                    return;
-                }
-
-                if (!int.TryParse(dgvConfig.Rows[12].Cells["Value"].Value?.ToString(), out int decLargeFactor) || decLargeFactor < 1 || decLargeFactor > 50)
-                {
-                    MessageBox.Show("Decimation Large Factor must be between 1 and 50\n(1 = no decimation, 10 = take 1 in 10 points)", "Validation Error");
-                    return;
-                }
-
-                var config = new SystemConfiguration
-                {
-                    NumberOfRelays = relays,
-                    MaxZonesPerChannel = zones,
-                    DtsPollingInterval = polling,
-                    AlarmEvaluationInterval = alarmEval,
-                    AlarmStatusBroadcastInterval = alarmBroadcast,
-                    HealthStatusBroadcastInterval = healthBroadcast,
-                    AutoAlarmClearTimeout = timeout,
-                    RateOfRiseWindowSeconds = rorWindow,
-                    DtsPointResolutionMeters = dtsPointResolution,
-                    // Preserve health thresholds and log settings
-                    CpuLoadThreshold = _originalConfig?.CpuLoadThreshold ?? 90.0,
-                    MemoryLoadThreshold = _originalConfig?.MemoryLoadThreshold ?? 90.0,
-                    DtsModuleTempHighThreshold = _originalConfig?.DtsModuleTempHighThreshold ?? 70.0,
-                    DtsModuleTempLowThreshold = _originalConfig?.DtsModuleTempLowThreshold ?? -10.0,
-                    DtsCommunicationTimeoutSeconds = _originalConfig?.DtsCommunicationTimeoutSeconds ?? 10,
-                    HealthMonitoringIntervalSeconds = _originalConfig?.HealthMonitoringIntervalSeconds ?? 120,
-                    MinimumLogLevel = _originalConfig?.MinimumLogLevel ?? "Information",
-                    LogRetentionEnabled = _originalConfig?.LogRetentionEnabled ?? true,
-                    LogMaxAgeDays = _originalConfig?.LogMaxAgeDays ?? 14,
-                    LogTotalQuotaMB = _originalConfig?.LogTotalQuotaMB ?? 10240,
-                    LogHighWatermarkMB = _originalConfig?.LogHighWatermarkMB ?? 9216,
-                    LogLowWatermarkMB = _originalConfig?.LogLowWatermarkMB ?? 7680,
-                    LogCheckIntervalHours = _originalConfig?.LogCheckIntervalHours ?? 12
-                };
-
+                var config = BuildSystemConfiguration(inputs);
                 var (success, errorMessage) = await _channelClient.SetSystemConfigAsync(config);
-
-                // Save decimation config separately
-                bool decimationSuccess = await _channelClient.SetDecimationConfigAsync(decMediumKm, decLargeKm, decMediumFactor, decLargeFactor);
+                bool decimationSuccess = await _channelClient.SetDecimationConfigAsync(
+                    inputs.DecMediumKm, inputs.DecLargeKm, inputs.DecMediumFactor, inputs.DecLargeFactor);
 
                 if (success)
                 {
-                    // Check if relay count changed - this is the ONLY parameter that requires restart
-                    bool relayCountChanged = false;
-                    try
-                    {
-                        var currentConfig = await _channelClient.GetSystemConfigAsync();
-                        relayCountChanged = currentConfig != null && currentConfig.NumberOfRelays != relays;
-                    }
-                    catch { }
-
-                    string decimationNote = decimationSuccess
-                        ? "• Decimation settings applied immediately"
-                        : "• Warning: Decimation settings failed to save";
-
-                    if (relayCountChanged)
-                    {
-                        MessageBox.Show("✅ System configuration saved successfully.\n\n" +
-                            "⚠️ FRMC RESTART REQUIRED:\n" +
-                            "Number of Relays was changed. FRMC must be restarted for this change to take effect.\n\n" +
-                            "Other changes (intervals, timeouts, ROR window) are applied immediately.\n" +
-                            decimationNote,
-                            "Success - Restart Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                    else
-                    {
-                        MessageBox.Show("✅ System configuration saved successfully.\n\n" +
-                            "All changes applied immediately - no restart required.\n\n" +
-                            "• Broadcast intervals updated in real-time\n" +
-                            "• ROR window duration active on next calculation\n" +
-                            "• Timeout settings effective immediately\n" +
-                            decimationNote,
-                            "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-
+                    bool relayCountChanged = await HasRelayCountChangedAsync(inputs.Relays);
+                    ShowSaveSuccessMessage(relayCountChanged, decimationSuccess);
                     this.DialogResult = DialogResult.OK;
                     Close();
                 }
@@ -388,6 +243,160 @@ namespace FRCM
             {
                 MessageBox.Show($"Error saving configuration: {ex.Message}", "Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private sealed record ValidatedConfigInputs(
+            int Relays, int Zones, int Polling, int AlarmEval,
+            int AlarmBroadcast, int HealthBroadcast, int Timeout, int RorWindow,
+            double DtsPointResolution, double DecMediumKm, double DecLargeKm,
+            int DecMediumFactor, int DecLargeFactor);
+
+        private bool TryReadValidatedInputs(out ValidatedConfigInputs inputs)
+        {
+            inputs = null!;
+            if (!TryGetGridInt(0, 1, 64, "Number of relays must be between 1 and 64", out int relays)) return false;
+            if (!TryGetGridInt(1, 1, 1000, "Max zones per channel must be between 1 and 1000", out int zones)) return false;
+            if (!TryGetGridInt(2, 100, int.MaxValue, "DTS polling interval must be at least 100 ms", out int polling)) return false;
+            if (!TryGetGridInt(3, 100, int.MaxValue, "Alarm evaluation interval must be at least 100 ms", out int alarmEval)) return false;
+            if (!TryGetGridInt(4, 100, int.MaxValue, "Alarm broadcast interval must be at least 100 ms", out int alarmBroadcast)) return false;
+            if (!TryGetGridInt(5, 100, int.MaxValue, "Health broadcast interval must be at least 100 ms", out int healthBroadcast)) return false;
+            if (!TryGetGridInt(6, 0, int.MaxValue, "Auto alarm clear timeout must be 0 or greater", out int timeout)) return false;
+            if (!TryGetGridInt(7, 10, 300,
+                "ROR Window Duration must be between 10 and 300 seconds.\n\nRecommended: 30-120 seconds\n- Shorter (30s) = faster detection, more noise\n- Longer (90-120s) = more stable, slower detection",
+                out int rorWindow, MessageBoxIcon.Warning)) return false;
+            if (!TryGetGridDouble(8, 0.1, 2.0,
+                "DTS Point Resolution must be between 0.1 and 2.0 meters.\n\nCommon values: 0.25m, 0.4m, 0.5m, 1.0m\n\nThis must match the DTS device configuration.",
+                out double dtsPointResolution, MessageBoxIcon.Warning)) return false;
+            if (!TryReadDecimationSettings(out double decMediumKm, out double decLargeKm, out int decMediumFactor, out int decLargeFactor))
+                return false;
+
+            inputs = new ValidatedConfigInputs(
+                relays, zones, polling, alarmEval,
+                alarmBroadcast, healthBroadcast, timeout, rorWindow,
+                dtsPointResolution, decMediumKm, decLargeKm,
+                decMediumFactor, decLargeFactor);
+            return true;
+        }
+
+        private bool TryReadDecimationSettings(out double decMediumKm, out double decLargeKm, out int decMediumFactor, out int decLargeFactor)
+        {
+            decMediumKm = 0;
+            decLargeKm = 0;
+            decMediumFactor = 0;
+            decLargeFactor = 0;
+
+            if (!TryGetGridDouble(9, 0.5, 20, "Decimation Medium Threshold must be between 0.5 and 20 km", out decMediumKm)) return false;
+            if (!TryGetGridDouble(10, 1, 30, "Decimation Large Threshold must be between 1 and 30 km", out decLargeKm)) return false;
+
+            if (decLargeKm <= decMediumKm)
+            {
+                MessageBox.Show("Large Threshold must be greater than Medium Threshold", "Validation Error");
+                return false;
+            }
+
+            if (!TryGetGridInt(11, 1, 20, "Decimation Medium Factor must be between 1 and 20\n(1 = no decimation, 5 = take 1 in 5 points)", out decMediumFactor)) return false;
+            if (!TryGetGridInt(12, 1, 50, "Decimation Large Factor must be between 1 and 50\n(1 = no decimation, 10 = take 1 in 10 points)", out decLargeFactor)) return false;
+
+            return true;
+        }
+
+        private bool TryGetGridInt(int rowIndex, int min, int max, string errorMessage, out int value, MessageBoxIcon? icon = null)
+        {
+            string? raw = dgvConfig?.Rows[rowIndex].Cells["Value"].Value?.ToString();
+            if (int.TryParse(raw, out value) && value >= min && value <= max)
+                return true;
+
+            ShowValidationError(errorMessage, icon);
+            return false;
+        }
+
+        private bool TryGetGridDouble(int rowIndex, double min, double max, string errorMessage, out double value, MessageBoxIcon? icon = null)
+        {
+            string? raw = dgvConfig?.Rows[rowIndex].Cells["Value"].Value?.ToString();
+            if (double.TryParse(raw, out value) && value >= min && value <= max)
+                return true;
+
+            ShowValidationError(errorMessage, icon);
+            return false;
+        }
+
+        private static void ShowValidationError(string message, MessageBoxIcon? icon)
+        {
+            if (icon.HasValue)
+                MessageBox.Show(message, "Validation Error", MessageBoxButtons.OK, icon.Value);
+            else
+                MessageBox.Show(message, "Validation Error");
+        }
+
+        private SystemConfiguration BuildSystemConfiguration(ValidatedConfigInputs inputs)
+        {
+            return new SystemConfiguration
+            {
+                NumberOfRelays = inputs.Relays,
+                MaxZonesPerChannel = inputs.Zones,
+                DtsPollingInterval = inputs.Polling,
+                AlarmEvaluationInterval = inputs.AlarmEval,
+                AlarmStatusBroadcastInterval = inputs.AlarmBroadcast,
+                HealthStatusBroadcastInterval = inputs.HealthBroadcast,
+                AutoAlarmClearTimeout = inputs.Timeout,
+                RateOfRiseWindowSeconds = inputs.RorWindow,
+                DtsPointResolutionMeters = inputs.DtsPointResolution,
+                // Preserve health thresholds and log settings
+                CpuLoadThreshold = _originalConfig?.CpuLoadThreshold ?? 90.0,
+                MemoryLoadThreshold = _originalConfig?.MemoryLoadThreshold ?? 90.0,
+                DtsModuleTempHighThreshold = _originalConfig?.DtsModuleTempHighThreshold ?? 70.0,
+                DtsModuleTempLowThreshold = _originalConfig?.DtsModuleTempLowThreshold ?? -10.0,
+                DtsCommunicationTimeoutSeconds = _originalConfig?.DtsCommunicationTimeoutSeconds ?? 10,
+                HealthMonitoringIntervalSeconds = _originalConfig?.HealthMonitoringIntervalSeconds ?? 120,
+                MinimumLogLevel = _originalConfig?.MinimumLogLevel ?? "Information",
+                LogRetentionEnabled = _originalConfig?.LogRetentionEnabled ?? true,
+                LogMaxAgeDays = _originalConfig?.LogMaxAgeDays ?? 14,
+                LogTotalQuotaMB = _originalConfig?.LogTotalQuotaMB ?? 10240,
+                LogHighWatermarkMB = _originalConfig?.LogHighWatermarkMB ?? 9216,
+                LogLowWatermarkMB = _originalConfig?.LogLowWatermarkMB ?? 7680,
+                LogCheckIntervalHours = _originalConfig?.LogCheckIntervalHours ?? 12
+            };
+        }
+
+        private async Task<bool> HasRelayCountChangedAsync(int relays)
+        {
+            try
+            {
+                var currentConfig = await _channelClient.GetSystemConfigAsync();
+                return currentConfig != null && currentConfig.NumberOfRelays != relays;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SystemConfig] Error checking relay count change: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static void ShowSaveSuccessMessage(bool relayCountChanged, bool decimationSuccess)
+        {
+            string decimationNote = decimationSuccess
+                ? "• Decimation settings applied immediately"
+                : "• Warning: Decimation settings failed to save";
+
+            if (relayCountChanged)
+            {
+                MessageBox.Show("✅ System configuration saved successfully.\n\n" +
+                    "⚠️ FRMC RESTART REQUIRED:\n" +
+                    "Number of Relays was changed. FRMC must be restarted for this change to take effect.\n\n" +
+                    "Other changes (intervals, timeouts, ROR window) are applied immediately.\n" +
+                    decimationNote,
+                    "Success - Restart Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                MessageBox.Show("✅ System configuration saved successfully.\n\n" +
+                    "All changes applied immediately - no restart required.\n\n" +
+                    "• Broadcast intervals updated in real-time\n" +
+                    "• ROR window duration active on next calculation\n" +
+                    "• Timeout settings effective immediately\n" +
+                    decimationNote,
+                    "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 

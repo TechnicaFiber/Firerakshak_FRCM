@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Net;
 using System.Windows.Forms;
+using FRCM.Services;
 using Microsoft.Extensions.Configuration;
 using System.IO;
 using System.Text.Json;
@@ -194,7 +195,7 @@ namespace FRCM
 
         private void BtnSetIP_Click(object? sender, EventArgs e)
         {
-            string newIP = NewIP;
+            string newIP = NewIP.Trim();
 
             if (string.IsNullOrEmpty(newIP))
             {
@@ -202,9 +203,9 @@ namespace FRCM
                 return;
             }
 
-            if (!IPAddress.TryParse(newIP, out _))
+            if (!NetworkValidationHelper.IsValidLocalDevEndpoint(newIP))
             {
-                MessageBox.Show("Invalid IP format. Please enter a valid IP (e.g., 192.168.1.50).", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Invalid IP format. Please enter a valid IPv4 address (e.g., 192.168.1.50), 127.0.0.1, or localhost.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 

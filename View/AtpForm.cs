@@ -24,8 +24,14 @@ namespace FRCM.View
         private ComboBox cboMcuBaud = null!;
         private Button btnConnectMcu = null!;
         private Label lblMcuStatus = null!;
-        private double _tolerance = 2.0;
+        private ComboBox cboPortCount = null!;
+        private readonly double _tolerance = 2.0;
         private bool _isPeriodicRunning = false;
+
+        // Number of PT100 ports shown in the table (dropdown offers 0-50, higher values can be typed)
+        private const int PortCountDropdownMax = 50;
+        private const int PortCountMax = 255; // Sensor ID is a single byte in the MCU protocol
+        private int _portCount = 0;
 
         private readonly IConfigurationService? _configurationService;
         private readonly ITemperatureDataService? _temperatureDataService;
@@ -93,8 +99,8 @@ namespace FRCM.View
                         .ToList();
 
                     // If enabled channels exist, use them; otherwise fallback to all configured channels
-                    var source = enabledChannels.Count > 0 
-                        ? enabledChannels 
+                    var source = enabledChannels.Count > 0
+                        ? enabledChannels
                         : chDict.OrderBy(c => c.Value?.ChannelId ?? 0).ToList();
 
                     foreach (var kvp in source)
@@ -113,29 +119,14 @@ namespace FRCM.View
 
         private List<string> GetZonesForChannel(string channelKey)
         {
-            var list = new List<string>();
-            if (_configurationService != null)
-            {
-                var zoneDict = _configurationService.GetZones();
-                if (zoneDict != null && zoneDict.TryGetValue(channelKey, out var zones) && zones != null && zones.Count > 0)
-                {
-                    // Filter for enabled zones for this channel
-                    var enabledZones = zones.Where(z => z.Enabled).ToList();
-                    var source = enabledZones.Count > 0 ? enabledZones : zones;
+            if (_configurationService == null)
+                return BuildDefaultZoneList();
 
-                    foreach (var z in source)
-                    {
-                        string name = !string.IsNullOrWhiteSpace(z.Name) ? z.Name : $"Zone {z.ZoneId}";
-                        list.Add(name);
-                    }
-                }
-            }
+            var zoneDict = _configurationService.GetZones();
+            if (zoneDict == null || !zoneDict.TryGetValue(channelKey, out var zones) || zones == null || zones.Count == 0)
+                return BuildDefaultZoneList();
 
-            if (list.Count == 0)
-            {
-                for (int z = 1; z <= 10; z++) list.Add($"Zone {z}");
-            }
-            return list;
+            return ExtractZoneNames(zones);
         }
 
         private List<string> GetAllConfiguredZones()
@@ -145,37 +136,51 @@ namespace FRCM.View
             {
                 var zoneDict = _configurationService.GetZones();
                 var chDict = _configurationService.GetChannels();
-
                 if (zoneDict != null)
                 {
                     foreach (var kvp in zoneDict)
                     {
-                        // Only include zones from enabled channels if channel configs exist
-                        if (chDict != null && chDict.TryGetValue(kvp.Key, out var chCfg) && !chCfg.IsEnabled)
-                        {
-                            continue;
-                        }
-
-                        if (kvp.Value != null)
-                        {
-                            var enabledZones = kvp.Value.Where(z => z.Enabled).ToList();
-                            var source = enabledZones.Count > 0 ? enabledZones : kvp.Value;
-
-                            foreach (var z in source)
-                            {
-                                string name = !string.IsNullOrWhiteSpace(z.Name) ? z.Name : $"Zone {z.ZoneId}";
-                                set.Add(name);
-                            }
-                        }
+                        AddConfiguredChannelZones(set, chDict, kvp.Key, kvp.Value);
                     }
                 }
             }
 
-            if (set.Count == 0)
+            return set.Count > 0 ? set.ToList() : BuildDefaultZoneList();
+        }
+
+        private static void AddConfiguredChannelZones(
+            HashSet<string> set,
+            IReadOnlyDictionary<string, ChannelConfigurationInfo>? chDict,
+            string channelKey,
+            List<ZoneInfo>? zones)
+        {
+            if (zones == null)
+                return;
+
+            if (chDict != null && chDict.TryGetValue(channelKey, out var chCfg) && !chCfg.IsEnabled)
+                return;
+
+            foreach (var name in ExtractZoneNames(zones))
             {
-                for (int z = 1; z <= 10; z++) set.Add($"Zone {z}");
+                set.Add(name);
             }
-            return set.ToList();
+        }
+
+        private static List<string> ExtractZoneNames(List<ZoneInfo> zones)
+        {
+            var enabledZones = zones.Where(z => z.Enabled).ToList();
+            var source = enabledZones.Count > 0 ? enabledZones : zones;
+            return source
+                .Select(z => !string.IsNullOrWhiteSpace(z.Name) ? z.Name : $"Zone {z.ZoneId}")
+                .ToList();
+        }
+
+        private static List<string> BuildDefaultZoneList()
+        {
+            var list = new List<string>(10);
+            for (int z = 1; z <= 10; z++)
+                list.Add($"Zone {z}");
+            return list;
         }
 
         private void InitializeLayout()
@@ -286,8 +291,29 @@ namespace FRCM.View
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(220, 53, 69),
-                Margin = new Padding(0, 6, 0, 0)
+                Margin = new Padding(0, 6, 24, 0)
             };
+
+            var lblPortCount = new Label
+            {
+                Text = "No. of Ports:",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(33, 37, 41),
+                Margin = new Padding(0, 6, 6, 0)
+            };
+
+            // Editable dropdown: pick 0-50 from the list, or type a higher number and press Enter
+            cboPortCount = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDown,
+                Width = 70,
+                MaxDropDownItems = 15,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
+                Margin = new Padding(0, 2, 0, 0)
+            };
+            for (int i = 0; i <= PortCountDropdownMax; i++) cboPortCount.Items.Add(i.ToString());
+            cboPortCount.SelectedIndex = 0;
 
             pnlConnectBar.Controls.Add(lblMcuPort);
             pnlConnectBar.Controls.Add(cboMcuPort);
@@ -295,6 +321,8 @@ namespace FRCM.View
             pnlConnectBar.Controls.Add(cboMcuBaud);
             pnlConnectBar.Controls.Add(btnConnectMcu);
             pnlConnectBar.Controls.Add(lblMcuStatus);
+            pnlConnectBar.Controls.Add(lblPortCount);
+            pnlConnectBar.Controls.Add(cboPortCount);
 
             pnlHeader.Controls.Add(lblTitle);
             pnlHeader.Controls.Add(lblSubtitle);
@@ -478,7 +506,7 @@ namespace FRCM.View
 
             btnExport = new Button
             {
-                Text = "Export CSV",
+                Text = "Export PDF",
                 Width = 110,
                 Height = 34,
                 UseVisualStyleBackColor = true,
@@ -539,81 +567,127 @@ namespace FRCM.View
             dgvAtpTable.DefaultValuesNeeded += DgvAtpTable_DefaultValuesNeeded;
             dgvAtpTable.RowPostPaint += DgvAtpTable_RowPostPaint;
             dgvAtpTable.CellContentClick += DgvAtpTable_CellContentClick;
-            dgvAtpTable.DataError += (s, e) => { e.ThrowException = false; };
+            dgvAtpTable.DataError += (_, e) => { e.ThrowException = false; };
+            dgvAtpTable.CellEnter += DgvAtpTable_CellEnter;
 
-            dgvAtpTable.CellEnter += (s, e) =>
+            btnConnectMcu.Click += BtnConnectMcu_Click;
+            btnRunAll.Click += async (_, _) => await RunAllTestsAsync();
+            btnTogglePeriodic.Click += async (_, _) => await TogglePeriodicMonitoringAsync();
+            btnClear.Click += (_, _) => ClearTable();
+            btnExport.Click += (_, _) => ExportToPdf();
+            btnClose.Click += (_, _) => this.Close();
+
+            cboPortCount.SelectedIndexChanged += (_, _) => ApplyPortCount();
+            cboPortCount.Leave += (_, _) => ApplyPortCount();
+            cboPortCount.KeyDown += CboPortCount_KeyDown;
+        }
+
+        private void DgvAtpTable_CellEnter(object? sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= dgvAtpTable.Rows.Count)
+                return;
+
+            var row = dgvAtpTable.Rows[e.RowIndex];
+            if (row.IsNewRow || row.Cells["colZoneId"] is not DataGridViewComboBoxCell zoneCell)
+                return;
+
+            string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            var zones = GetZonesForChannel(ch);
+            if (zoneCell.Items.Count == zones.Count)
+                return;
+
+            zoneCell.Items.Clear();
+            foreach (var z in zones) zoneCell.Items.Add(z);
+        }
+
+        private async void BtnConnectMcu_Click(object? sender, EventArgs e)
+        {
+            if (_sensorCommService.IsConnected)
             {
-                if (e.RowIndex >= 0 && e.RowIndex < dgvAtpTable.Rows.Count && !dgvAtpTable.Rows[e.RowIndex].IsNewRow)
-                {
-                    var row = dgvAtpTable.Rows[e.RowIndex];
-                    if (row.Cells["colZoneId"] is DataGridViewComboBoxCell zoneCell)
-                    {
-                        string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                        var zones = GetZonesForChannel(ch);
-                        if (zoneCell.Items.Count != zones.Count)
-                        {
-                            zoneCell.Items.Clear();
-                            foreach (var z in zones) zoneCell.Items.Add(z);
-                        }
-                    }
-                }
-            };
+                await _sensorCommService.DisconnectAsync();
+                UpdateMcuConnectionUi(connected: false);
+                return;
+            }
 
-            btnConnectMcu.Click += async (s, e) =>
+            string selectedPort = cboMcuPort.SelectedItem?.ToString() ?? "";
+            if (string.IsNullOrWhiteSpace(selectedPort))
             {
-                if (!_sensorCommService.IsConnected)
-                {
-                    string selectedPort = cboMcuPort.SelectedItem?.ToString() ?? "";
-                    int.TryParse(cboMcuBaud.SelectedItem?.ToString(), out int baud);
-                    if (baud <= 0) baud = 115200;
+                MessageBox.Show("Please select a valid COM port.", "Port Selection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
-                    if (string.IsNullOrWhiteSpace(selectedPort))
-                    {
-                        MessageBox.Show("Please select a valid COM port.", "Port Selection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
+            int.TryParse(cboMcuBaud.SelectedItem?.ToString(), out int baud);
+            if (baud <= 0) baud = 115200;
 
-                    btnConnectMcu.Enabled = false;
-                    btnConnectMcu.Text = "Connecting...";
+            btnConnectMcu.Enabled = false;
+            btnConnectMcu.Text = "Connecting...";
 
-                    bool connected = await _sensorCommService.ConnectAsync(selectedPort, baud);
-                    btnConnectMcu.Enabled = true;
+            bool connected = await _sensorCommService.ConnectAsync(selectedPort, baud);
+            btnConnectMcu.Enabled = true;
+            UpdateMcuConnectionUi(connected);
 
-                    if (connected)
-                    {
-                        btnConnectMcu.Text = "Disconnect";
-                        btnConnectMcu.BackColor = Color.FromArgb(108, 117, 125);
-                        lblMcuStatus.Text = $"🟢 Connected ({_sensorCommService.ConnectedPort})";
-                        lblMcuStatus.ForeColor = Color.FromArgb(40, 167, 69);
-                        cboMcuPort.Enabled = false;
-                        cboMcuBaud.Enabled = false;
-                    }
-                    else
-                    {
-                        btnConnectMcu.Text = "Connect";
-                        btnConnectMcu.BackColor = Color.FromArgb(0, 122, 255);
-                        lblMcuStatus.Text = "🔴 Disconnected";
-                        lblMcuStatus.ForeColor = Color.FromArgb(220, 53, 69);
-                        MessageBox.Show($"Failed to connect to {selectedPort}.\n\nPlease ensure the device/simulator is plugged into {selectedPort} and not open in another application.", "Connection Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                }
-                else
-                {
-                    await _sensorCommService.DisconnectAsync();
-                    btnConnectMcu.Text = "Connect";
-                    btnConnectMcu.BackColor = Color.FromArgb(0, 122, 255);
-                    lblMcuStatus.Text = "🔴 Disconnected";
-                    lblMcuStatus.ForeColor = Color.FromArgb(220, 53, 69);
-                    cboMcuPort.Enabled = true;
-                    cboMcuBaud.Enabled = true;
-                }
-            };
+            if (!connected)
+            {
+                MessageBox.Show($"Failed to connect to {selectedPort}.\n\nPlease ensure the device/simulator is plugged into {selectedPort} and not open in another application.", "Connection Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
 
-            btnRunAll.Click += async (s, e) => await RunAllTestsAsync();
-            btnTogglePeriodic.Click += async (s, e) => await TogglePeriodicMonitoringAsync();
-            btnClear.Click += (s, e) => ClearTable();
-            btnExport.Click += (s, e) => ExportToCsv();
-            btnClose.Click += (s, e) => this.Close();
+        private void UpdateMcuConnectionUi(bool connected)
+        {
+            if (connected)
+            {
+                btnConnectMcu.Text = "Disconnect";
+                btnConnectMcu.BackColor = Color.FromArgb(108, 117, 125);
+                lblMcuStatus.Text = $"🟢 Connected ({_sensorCommService.ConnectedPort})";
+                lblMcuStatus.ForeColor = Color.FromArgb(40, 167, 69);
+                cboMcuPort.Enabled = false;
+                cboMcuBaud.Enabled = false;
+            }
+            else
+            {
+                btnConnectMcu.Text = "Connect";
+                btnConnectMcu.BackColor = Color.FromArgb(0, 122, 255);
+                lblMcuStatus.Text = "🔴 Disconnected";
+                lblMcuStatus.ForeColor = Color.FromArgb(220, 53, 69);
+                cboMcuPort.Enabled = true;
+                cboMcuBaud.Enabled = true;
+            }
+        }
+
+        private void CboPortCount_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter)
+                return;
+
+            ApplyPortCount();
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+
+        /// <summary>
+        /// Reads the "No. of Ports" box and rebuilds the table with that many port rows.
+        /// </summary>
+        private void ApplyPortCount()
+        {
+            string text = cboPortCount.Text.Trim();
+            if (!int.TryParse(text, out int count) || count < 0 || count > PortCountMax)
+            {
+                MessageBox.Show($"Please enter a number of ports between 0 and {PortCountMax}.", "Invalid Port Count", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                cboPortCount.Text = _portCount.ToString();
+                return;
+            }
+
+            if (count == _portCount) return;
+
+            if (_isPeriodicRunning)
+            {
+                MessageBox.Show("Please stop periodic monitoring before changing the number of ports.", "Periodic Running", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                cboPortCount.Text = _portCount.ToString();
+                return;
+            }
+
+            _portCount = count;
+            InitializeFixedPortRows();
         }
 
         private void RefreshMcuPorts()
@@ -636,7 +710,10 @@ namespace FRCM.View
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ATP] Error refreshing MCU ports: {ex.Message}");
+            }
         }
 
         private void InitializeFixedPortRows()
@@ -651,8 +728,8 @@ namespace FRCM.View
                 string defaultZone = zones.Count > 0 ? zones[0] : "Zone 1";
                 var zoneInfo = GetZoneInfo(defaultChannel, defaultZone);
 
-                // Initialize exactly the 3 PT100 sensor ports (Port 1, Port 2, Port 3)
-                for (int portId = 1; portId <= 3; portId++)
+                // Create one row per PT100 sensor port, as selected in "No. of Ports"
+                for (int portId = 1; portId <= _portCount; portId++)
                 {
                     int rowIdx = dgvAtpTable.Rows.Add();
                     var row = dgvAtpTable.Rows[rowIdx];
@@ -686,7 +763,7 @@ namespace FRCM.View
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error initializing 3 fixed port rows: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Error initializing {_portCount} port rows: {ex.Message}");
             }
         }
 
@@ -803,174 +880,180 @@ namespace FRCM.View
 
         private async Task<double?> GetDtsFibreTemperatureAsync(int channelId, string zoneDisplayName, double distancePoint)
         {
-            // 1. Try fetching detailed point data from TemperatureDataService
-            if (_temperatureDataService != null)
+            double? pointTemp = TryGetFibreTempFromCache(channelId, distancePoint);
+            if (pointTemp.HasValue)
+                return pointTemp;
+
+            return await TryGetFibreTempFromZoneStateAsync(channelId, zoneDisplayName, distancePoint);
+        }
+
+        private double? TryGetFibreTempFromCache(int channelId, double distancePoint)
+        {
+            var channelPoints = _temperatureDataService?.GetChannelData(channelId);
+            if (channelPoints == null || channelPoints.Length == 0)
+                return null;
+
+            return channelPoints.OrderBy(p => Math.Abs(p.Position - distancePoint)).FirstOrDefault()?.Temperature;
+        }
+
+        private async Task<double?> TryGetFibreTempFromZoneStateAsync(int channelId, string zoneDisplayName, double distancePoint)
+        {
+            if (_channelClient == null)
+                return null;
+
+            try
             {
-                var channelPoints = _temperatureDataService.GetChannelData(channelId);
-                if (channelPoints != null && channelPoints.Length > 0)
-                {
-                    var nearest = channelPoints.OrderBy(p => Math.Abs(p.Position - distancePoint)).FirstOrDefault();
-                    if (nearest != null)
-                    {
-                        return nearest.Temperature;
-                    }
-                }
+                var zoneStates = await _channelClient.GetZoneStateAsync(channelId);
+                if (zoneStates == null || zoneStates.Count == 0)
+                    return null;
+
+                var matchingZone = zoneStates.FirstOrDefault(z =>
+                    (distancePoint >= z.StartPoint && distancePoint <= z.EndPoint) ||
+                    (!string.IsNullOrWhiteSpace(z.Name) && z.Name.Equals(zoneDisplayName, StringComparison.OrdinalIgnoreCase)) ||
+                    $"Zone {z.ZoneId}".Equals(zoneDisplayName, StringComparison.OrdinalIgnoreCase));
+
+                return matchingZone != null && matchingZone.AverageTemperature > 0
+                    ? matchingZone.AverageTemperature
+                    : null;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ATP] ChannelClient zone state error: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static int ParseChannelId(string channelText)
+        {
+            var match = Regex.Match(channelText, @"\d+");
+            return match.Success && int.TryParse(match.Value, out int channelId) ? channelId : 1;
+        }
+
+        private void ApplyRowComparisonResult(DataGridViewRow row, double mcTemp, double? fibreTempOpt)
+        {
+            SetCellsDisabledState(row, false);
+            row.Cells["colMicroTemp"].Value = mcTemp.ToString("F2");
+
+            if (fibreTempOpt.HasValue)
+            {
+                ApplyPassFailToRow(row, mcTemp, fibreTempOpt.Value);
+                return;
             }
 
-            // 2. Try fetching live Zone State from ChannelClient (DTS Simulator / Backend)
-            if (_channelClient != null)
-            {
-                try
-                {
-                    var zoneStates = await _channelClient.GetZoneStateAsync(channelId);
-                    if (zoneStates != null && zoneStates.Count > 0)
-                    {
-                        var matchingZone = zoneStates.FirstOrDefault(z =>
-                            (distancePoint >= z.StartPoint && distancePoint <= z.EndPoint) ||
-                            (!string.IsNullOrWhiteSpace(z.Name) && z.Name.Equals(zoneDisplayName, StringComparison.OrdinalIgnoreCase)) ||
-                            $"Zone {z.ZoneId}".Equals(zoneDisplayName, StringComparison.OrdinalIgnoreCase));
+            row.Cells["colFibreTemp"].Value = "NO DATA";
+            row.Cells["colDifference"].Value = "--";
+            row.Cells["colPassFail"].Value = "NO FIBRE DATA";
+            row.Cells["colPassFail"].Style.ForeColor = Color.FromArgb(255, 140, 0);
+            row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
+        }
 
-                        if (matchingZone != null && matchingZone.AverageTemperature > 0)
-                        {
-                            return matchingZone.AverageTemperature;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[ATP] ChannelClient zone state error: {ex.Message}");
-                }
-            }
+        private void ApplyPassFailToRow(DataGridViewRow row, double microTemp, double fibreTemp)
+        {
+            double diff = Math.Abs(microTemp - fibreTemp);
+            bool isPass = diff <= _tolerance;
 
-            return null;
+            row.Cells["colFibreTemp"].Value = fibreTemp.ToString("F2");
+            row.Cells["colDifference"].Value = diff.ToString("F2");
+            row.Cells["colPassFail"].Value = isPass ? "PASS" : "FAIL";
+            row.Cells["colPassFail"].Style.ForeColor = isPass ? PassColor : FailColor;
+            row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
+        }
+
+        private void MarkRowAsError(DataGridViewRow row)
+        {
+            row.Cells["colMicroTemp"].Value = "--";
+            row.Cells["colFibreTemp"].Value = "--";
+            row.Cells["colDifference"].Value = "--";
+            row.Cells["colPassFail"].Value = "ERROR";
+            row.Cells["colPassFail"].Style.ForeColor = FailColor;
+            SetCellsDisabledState(row, true);
         }
 
         private async Task RunTestForRowAsync(int rowIndex)
         {
             if (rowIndex < 0 || rowIndex >= dgvAtpTable.Rows.Count) return;
             var row = dgvAtpTable.Rows[rowIndex];
-            if (row.IsNewRow) return;
-
-            if (!_sensorCommService.IsConnected)
-            {
-                MessageBox.Show("Microcontroller is not connected.\n\nPlease select your MCU Port at the top (e.g. COM1, COM2, COM3) and click 'Connect' before running tests.", "Microcontroller Not Connected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (row.IsNewRow || !EnsureMcuConnectedForOperation("running tests"))
                 return;
-            }
 
-            string chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
-            string zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
-            string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
-
-            var zoneInfo = GetZoneInfo(chStr, zoneStr);
-
-            // 1. Validate Distance Point
-            if (!double.TryParse(distStr, out double distancePoint))
-            {
-                MessageBox.Show("Please configure a valid Distance Point (m) before running the test.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                row.Cells["colDistance"].Style.BackColor = Color.FromArgb(255, 235, 235);
+            if (!TryValidateRowDistance(row, out string chStr, out string zoneStr, out double distancePoint))
                 return;
-            }
 
-            if (zoneInfo != null && (distancePoint < zoneInfo.StartPoint || distancePoint > zoneInfo.EndPoint))
-            {
-                MessageBox.Show($"Distance Point ({distancePoint}m) is outside the selected zone's range ({zoneInfo.StartPoint:0.##}m – {zoneInfo.EndPoint:0.##}m).", "Out of Range", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                row.Cells["colDistance"].Style.BackColor = Color.FromArgb(255, 235, 235);
-                return;
-            }
-
-            // Show running state
             row.Cells["colPassFail"].Value = "Reading...";
             row.Cells["colPassFail"].Style.ForeColor = Color.Blue;
             row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Italic);
 
             try
             {
-                // 2. Fetch Microcontroller Temperature via Protocol Request (0x01)
                 string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
                 byte sensorId = ParseSensorId(portStr);
 
                 var readings = await _sensorCommService.RequestTemperaturesAsync(new[] { sensorId });
                 var reading = readings.FirstOrDefault(r => r.SensorId == sensorId) ?? readings.FirstOrDefault();
                 if (reading == null)
-                {
                     throw new InvalidOperationException($"No temperature reading returned for Port {sensorId}.");
-                }
-                double mcTemp = reading.Temperature;
 
-                // 3. Fetch Fibre Temperature from DTS Simulator (point or zone state)
-                int channelId = 1;
-                var match = Regex.Match(chStr, @"\d+");
-                if (match.Success) int.TryParse(match.Value, out channelId);
-
-                double? fibreTempOpt = await GetDtsFibreTemperatureAsync(channelId, zoneStr, distancePoint);
-
-                // 4. Calculate Difference and Status
-                SetCellsDisabledState(row, false);
-                row.Cells["colMicroTemp"].Value = mcTemp.ToString("F2");
-
-                if (fibreTempOpt.HasValue)
-                {
-                    double fibreTemp = fibreTempOpt.Value;
-                    double diff = Math.Abs(mcTemp - fibreTemp);
-                    bool isPass = diff <= _tolerance;
-
-                    row.Cells["colFibreTemp"].Value = fibreTemp.ToString("F2");
-                    row.Cells["colDifference"].Value = diff.ToString("F2");
-                    row.Cells["colPassFail"].Value = isPass ? "PASS" : "FAIL";
-                    row.Cells["colPassFail"].Style.ForeColor = isPass ? PassColor : FailColor;
-                    row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                }
-                else
-                {
-                    row.Cells["colFibreTemp"].Value = "NO DATA";
-                    row.Cells["colDifference"].Value = "--";
-                    row.Cells["colPassFail"].Value = "NO FIBRE DATA";
-                    row.Cells["colPassFail"].Style.ForeColor = Color.FromArgb(255, 140, 0);
-                    row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                }
+                double? fibreTempOpt = await GetDtsFibreTemperatureAsync(ParseChannelId(chStr), zoneStr, distancePoint);
+                ApplyRowComparisonResult(row, reading.Temperature, fibreTempOpt);
             }
             catch (Exception ex)
             {
-                row.Cells["colMicroTemp"].Value = "--";
-                row.Cells["colFibreTemp"].Value = "--";
-                row.Cells["colDifference"].Value = "--";
-                row.Cells["colPassFail"].Value = "ERROR";
-                row.Cells["colPassFail"].Style.ForeColor = FailColor;
-                SetCellsDisabledState(row, true);
+                MarkRowAsError(row);
                 MessageBox.Show($"Failed to execute test for Row #{rowIndex + 1}:\n\n{ex.Message}", "Communication Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
+        private bool EnsureMcuConnectedForOperation(string actionDescription)
+        {
+            if (_sensorCommService.IsConnected)
+                return true;
+
+            MessageBox.Show(
+                $"Microcontroller is not connected.\n\nPlease select your MCU Port at the top (e.g. COM1, COM2, COM3) and click 'Connect' before {actionDescription}.",
+                "Microcontroller Not Connected",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        private bool TryValidateRowDistance(DataGridViewRow row, out string chStr, out string zoneStr, out double distancePoint)
+        {
+            chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
+            string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
+
+            if (!double.TryParse(distStr, out distancePoint))
+            {
+                MessageBox.Show("Please configure a valid Distance Point (m) before running the test.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                row.Cells["colDistance"].Style.BackColor = Color.FromArgb(255, 235, 235);
+                return false;
+            }
+
+            var zoneInfo = GetZoneInfo(chStr, zoneStr);
+            if (zoneInfo != null && (distancePoint < zoneInfo.StartPoint || distancePoint > zoneInfo.EndPoint))
+            {
+                MessageBox.Show($"Distance Point ({distancePoint}m) is outside the selected zone's range ({zoneInfo.StartPoint:0.##}m – {zoneInfo.EndPoint:0.##}m).", "Out of Range", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                row.Cells["colDistance"].Style.BackColor = Color.FromArgb(255, 235, 235);
+                return false;
+            }
+
+            return true;
+        }
+
+        private sealed record AtpBatchRow(
+            int RowIndex,
+            DataGridViewRow Row,
+            byte SensorId,
+            int ChannelId,
+            string ZoneStr,
+            double DistancePoint);
+
         private async Task RunAllTestsAsync()
         {
-            if (!_sensorCommService.IsConnected)
-            {
-                MessageBox.Show("Microcontroller is not connected.\n\nPlease select your MCU Port at the top (e.g. COM1, COM2, COM3) and click 'Connect' before running tests.", "Microcontroller Not Connected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!EnsureMcuConnectedForOperation("running tests"))
                 return;
-            }
 
-            var validRows = new List<(int rowIndex, DataGridViewRow row, byte sensorId, int channelId, string zoneStr, double distancePoint)>();
-
-            for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
-            {
-                var row = dgvAtpTable.Rows[i];
-                if (row.IsNewRow) continue;
-
-                string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
-                if (!double.TryParse(distStr, out double dist)) continue;
-
-                string chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                string zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
-                int channelId = 1;
-                var match = Regex.Match(chStr, @"\d+");
-                if (match.Success) int.TryParse(match.Value, out channelId);
-
-                string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
-                byte sensorId = ParseSensorId(portStr);
-
-                validRows.Add((i, row, sensorId, channelId, zoneStr, dist));
-            }
-
+            var validRows = CollectValidTestRows();
             if (validRows.Count == 0)
             {
                 MessageBox.Show("No valid configured test records found (please configure at least one row with a valid Distance Point).", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -982,56 +1065,11 @@ namespace FRCM.View
 
             try
             {
-                // Send single batch request containing all required Sensor IDs (Protocol 0x01)
-                var sensorIds = validRows.Select(r => r.sensorId).Distinct().ToList();
-                var readings = await _sensorCommService.RequestTemperaturesAsync(sensorIds);
-                var readingMap = readings.ToDictionary(r => r.SensorId, r => r.Temperature);
-
-                foreach (var item in validRows)
-                {
-                    if (!readingMap.TryGetValue(item.sensorId, out double mcTemp))
-                    {
-                        throw new InvalidOperationException($"No temperature reading returned for Port {item.sensorId}.");
-                    }
-
-                    double? fibreTempOpt = await GetDtsFibreTemperatureAsync(item.channelId, item.zoneStr, item.distancePoint);
-
-                    SetCellsDisabledState(item.row, false);
-                    item.row.Cells["colMicroTemp"].Value = mcTemp.ToString("F2");
-
-                    if (fibreTempOpt.HasValue)
-                    {
-                        double fibreTemp = fibreTempOpt.Value;
-                        double diff = Math.Abs(mcTemp - fibreTemp);
-                        bool isPass = diff <= _tolerance;
-
-                        item.row.Cells["colFibreTemp"].Value = fibreTemp.ToString("F2");
-                        item.row.Cells["colDifference"].Value = diff.ToString("F2");
-                        item.row.Cells["colPassFail"].Value = isPass ? "PASS" : "FAIL";
-                        item.row.Cells["colPassFail"].Style.ForeColor = isPass ? PassColor : FailColor;
-                        item.row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                    }
-                    else
-                    {
-                        item.row.Cells["colFibreTemp"].Value = "NO DATA";
-                        item.row.Cells["colDifference"].Value = "--";
-                        item.row.Cells["colPassFail"].Value = "NO FIBRE DATA";
-                        item.row.Cells["colPassFail"].Style.ForeColor = Color.FromArgb(255, 140, 0);
-                        item.row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                    }
-                }
+                await ExecuteBatchRowsAsync(validRows);
             }
             catch (Exception ex)
             {
-                foreach (var item in validRows)
-                {
-                    item.row.Cells["colMicroTemp"].Value = "--";
-                    item.row.Cells["colFibreTemp"].Value = "--";
-                    item.row.Cells["colDifference"].Value = "--";
-                    item.row.Cells["colPassFail"].Value = "ERROR";
-                    item.row.Cells["colPassFail"].Style.ForeColor = FailColor;
-                    SetCellsDisabledState(item.row, true);
-                }
+                foreach (var item in validRows) MarkRowAsError(item.Row);
                 MessageBox.Show($"Batch test execution failed:\n\n{ex.Message}", "Communication Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -1041,221 +1079,240 @@ namespace FRCM.View
             }
         }
 
+        private List<AtpBatchRow> CollectValidTestRows()
+        {
+            var validRows = new List<AtpBatchRow>();
+            for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
+            {
+                var row = dgvAtpTable.Rows[i];
+                if (row.IsNewRow) continue;
+
+                string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
+                if (!double.TryParse(distStr, out double dist)) continue;
+
+                string chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
+                string zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
+                string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
+
+                validRows.Add(new AtpBatchRow(i, row, ParseSensorId(portStr), ParseChannelId(chStr), zoneStr, dist));
+            }
+            return validRows;
+        }
+
+        private async Task ExecuteBatchRowsAsync(List<AtpBatchRow> validRows)
+        {
+            var sensorIds = validRows.Select(r => r.SensorId).Distinct().ToList();
+            var readings = await _sensorCommService.RequestTemperaturesAsync(sensorIds);
+            var readingMap = readings.ToDictionary(r => r.SensorId, r => r.Temperature);
+
+            foreach (var item in validRows)
+            {
+                if (!readingMap.TryGetValue(item.SensorId, out double mcTemp))
+                    throw new InvalidOperationException($"No temperature reading returned for Port {item.SensorId}.");
+
+                double? fibreTempOpt = await GetDtsFibreTemperatureAsync(item.ChannelId, item.ZoneStr, item.DistancePoint);
+                ApplyRowComparisonResult(item.Row, mcTemp, fibreTempOpt);
+            }
+        }
+
         private async Task TogglePeriodicMonitoringAsync()
         {
-            if (!_isPeriodicRunning)
+            if (_isPeriodicRunning)
             {
-                if (!_sensorCommService.IsConnected)
-                {
-                    MessageBox.Show("Microcontroller is not connected.\n\nPlease select your MCU Port at the top (e.g. COM1, COM2, COM3) and click 'Connect' before starting periodic monitoring.", "Microcontroller Not Connected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                await StopPeriodicMonitoringAsync();
+                return;
+            }
 
-                var sensorIds = new List<byte>();
-                for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
-                {
-                    var row = dgvAtpTable.Rows[i];
-                    if (row.IsNewRow) continue;
+            await StartPeriodicMonitoringAsync();
+        }
 
-                    string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
-                    if (double.TryParse(distStr, out double dist) && dist > 0)
-                    {
-                        string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
-                        sensorIds.Add(ParseSensorId(portStr));
-                    }
-                }
+        private async Task StartPeriodicMonitoringAsync()
+        {
+            if (!EnsureMcuConnectedForOperation("starting periodic monitoring"))
+                return;
 
-                if (sensorIds.Count == 0)
-                {
-                    MessageBox.Show("No configured test ports found.\n\nPlease enter a valid Distance Point (m) for at least one port before starting periodic monitoring.", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
+            var sensorIds = CollectConfiguredSensorIds();
+            if (sensorIds.Count == 0)
+            {
+                MessageBox.Show("No configured test ports found.\n\nPlease enter a valid Distance Point (m) for at least one port before starting periodic monitoring.", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
-                bool started = await _sensorCommService.StartPeriodicAsync(sensorIds.Distinct());
-                if (started)
+            bool started = await _sensorCommService.StartPeriodicAsync(sensorIds.Distinct());
+            if (!started)
+                return;
+
+            _isPeriodicRunning = true;
+            btnTogglePeriodic.Text = "Stop Periodic";
+            btnTogglePeriodic.BackColor = Color.FromArgb(220, 53, 69);
+            _sensorCommService.PeriodicDataReceived += SensorComm_PeriodicDataReceived;
+        }
+
+        private async Task StopPeriodicMonitoringAsync()
+        {
+            await _sensorCommService.StopPeriodicAsync();
+            _sensorCommService.PeriodicDataReceived -= SensorComm_PeriodicDataReceived;
+            _isPeriodicRunning = false;
+            btnTogglePeriodic.Text = "Start Periodic";
+            btnTogglePeriodic.BackColor = Color.FromArgb(40, 167, 69);
+        }
+
+        private List<byte> CollectConfiguredSensorIds()
+        {
+            var sensorIds = new List<byte>();
+            for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
+            {
+                var row = dgvAtpTable.Rows[i];
+                if (row.IsNewRow) continue;
+
+                string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
+                if (double.TryParse(distStr, out double dist) && dist > 0)
                 {
-                    _isPeriodicRunning = true;
-                    btnTogglePeriodic.Text = "Stop Periodic";
-                    btnTogglePeriodic.BackColor = Color.FromArgb(220, 53, 69);
-                    _sensorCommService.PeriodicDataReceived += SensorComm_PeriodicDataReceived;
+                    string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
+                    sensorIds.Add(ParseSensorId(portStr));
                 }
             }
-            else
-            {
-                await _sensorCommService.StopPeriodicAsync();
-                _sensorCommService.PeriodicDataReceived -= SensorComm_PeriodicDataReceived;
-                _isPeriodicRunning = false;
-                btnTogglePeriodic.Text = "Start Periodic";
-                btnTogglePeriodic.BackColor = Color.FromArgb(40, 167, 69);
-            }
+            return sensorIds;
         }
 
         private void SensorComm_PeriodicDataReceived(object? sender, List<SensorReading> readings)
         {
             if (this.IsDisposed || !this.IsHandleCreated) return;
 
-            this.BeginInvoke(new Action(async () =>
+            this.BeginInvoke(new Action(async () => await ApplyPeriodicReadingsAsync(readings)));
+        }
+
+        private async Task ApplyPeriodicReadingsAsync(List<SensorReading> readings)
+        {
+            if (dgvAtpTable.IsDisposed) return;
+
+            var readingMap = readings.ToDictionary(r => r.SensorId, r => r.Temperature);
+            for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
             {
-                if (dgvAtpTable.IsDisposed) return;
+                var row = dgvAtpTable.Rows[i];
+                if (!row.IsNewRow)
+                    await UpdateRowFromPeriodicReadingAsync(row, readingMap);
+            }
+        }
 
-                var readingMap = readings.ToDictionary(r => r.SensorId, r => r.Temperature);
+        private async Task UpdateRowFromPeriodicReadingAsync(DataGridViewRow row, Dictionary<byte, double> readingMap)
+        {
+            string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
+            byte sensorId = ParseSensorId(portStr);
+            if (!readingMap.TryGetValue(sensorId, out double mcTemp))
+                return;
 
-                for (int i = 0; i < dgvAtpTable.Rows.Count; i++)
-                {
-                    var row = dgvAtpTable.Rows[i];
-                    if (row.IsNewRow) continue;
+            string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
+            double.TryParse(distStr, out double dist);
 
-                    string portStr = row.Cells["colPort"].Value?.ToString() ?? "Port 1";
-                    byte sensorId = ParseSensorId(portStr);
+            string chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            string zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
 
-                    if (readingMap.TryGetValue(sensorId, out double mcTemp))
-                    {
-                        string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
-                        double.TryParse(distStr, out double dist);
-
-                        string chStr = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                        string zoneStr = row.Cells["colZoneId"].Value?.ToString() ?? "";
-                        int channelId = 1;
-                        var match = Regex.Match(chStr, @"\d+");
-                        if (match.Success) int.TryParse(match.Value, out channelId);
-
-                        double? fibreTempOpt = await GetDtsFibreTemperatureAsync(channelId, zoneStr, dist);
-
-                        SetCellsDisabledState(row, false);
-                        row.Cells["colMicroTemp"].Value = mcTemp.ToString("F2");
-
-                        if (fibreTempOpt.HasValue)
-                        {
-                            double fibreTemp = fibreTempOpt.Value;
-                            double diff = Math.Abs(mcTemp - fibreTemp);
-                            bool isPass = diff <= _tolerance;
-
-                            row.Cells["colFibreTemp"].Value = fibreTemp.ToString("F2");
-                            row.Cells["colDifference"].Value = diff.ToString("F2");
-                            row.Cells["colPassFail"].Value = isPass ? "PASS" : "FAIL";
-                            row.Cells["colPassFail"].Style.ForeColor = isPass ? PassColor : FailColor;
-                            row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                        }
-                        else
-                        {
-                            row.Cells["colFibreTemp"].Value = "NO DATA";
-                            row.Cells["colDifference"].Value = "--";
-                            row.Cells["colPassFail"].Value = "NO FIBRE DATA";
-                            row.Cells["colPassFail"].Style.ForeColor = Color.FromArgb(255, 140, 0);
-                            row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                        }
-                    }
-                }
-            }));
+            double? fibreTempOpt = await GetDtsFibreTemperatureAsync(ParseChannelId(chStr), zoneStr, dist);
+            ApplyRowComparisonResult(row, mcTemp, fibreTempOpt);
         }
 
         private void DgvAtpTable_CellValueChanged(object? sender, DataGridViewCellEventArgs e)
         {
-            if (e.RowIndex < 0 || e.RowIndex >= dgvAtpTable.Rows.Count) return;
+            if (e.RowIndex < 0 || e.RowIndex >= dgvAtpTable.Rows.Count || e.ColumnIndex < 0)
+                return;
 
             var row = dgvAtpTable.Rows[e.RowIndex];
             if (row.IsNewRow) return;
 
-            // Handle Channel change -> dynamically update available Zones and fetch Start/End points
-            if (e.ColumnIndex == dgvAtpTable.Columns["colChannelId"]?.Index)
+            string colName = dgvAtpTable.Columns[e.ColumnIndex].Name;
+            switch (colName)
             {
-                string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                if (row.Cells["colZoneId"] is DataGridViewComboBoxCell zoneCell)
-                {
-                    var zones = GetZonesForChannel(ch);
-                    zoneCell.Items.Clear();
-                    foreach (var z in zones) zoneCell.Items.Add(z);
-
-                    if (zoneCell.Value == null || !zones.Contains(zoneCell.Value.ToString() ?? ""))
-                    {
-                        zoneCell.Value = zones.Count > 0 ? zones[0] : "";
-                    }
-
-                    string selectedZone = zoneCell.Value?.ToString() ?? "";
-                    var zoneInfo = GetZoneInfo(ch, selectedZone);
-                    if (zoneInfo != null)
-                    {
-                        row.Cells["colStart"].Value = zoneInfo.StartPoint.ToString("0.##");
-                        row.Cells["colEnd"].Value = zoneInfo.EndPoint.ToString("0.##");
-                        row.Cells["colDistance"].Value = "";
-                        row.Cells["colDistance"].ToolTipText = $"Enter point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
-                        row.Cells["colDistance"].Style.BackColor = Color.White;
-                        row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
-                    }
-
-                    SetCellsDisabledState(row, true);
-                }
+                case "colChannelId":
+                    HandleChannelCellChanged(row);
+                    break;
+                case "colZoneId":
+                    HandleZoneCellChanged(row);
+                    break;
+                case "colDistance":
+                    HandleDistanceCellChanged(row);
+                    break;
+                case "colMicroTemp":
+                case "colFibreTemp":
+                    HandleManualTemperatureCellChanged(row);
+                    break;
             }
-            // Handle Zone change -> fetch Start (m) and End (m) points from database
-            else if (e.ColumnIndex == dgvAtpTable.Columns["colZoneId"]?.Index)
+        }
+
+        private void HandleChannelCellChanged(DataGridViewRow row)
+        {
+            if (row.Cells["colZoneId"] is not DataGridViewComboBoxCell zoneCell)
+                return;
+
+            string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            var zones = GetZonesForChannel(ch);
+            zoneCell.Items.Clear();
+            foreach (var z in zones) zoneCell.Items.Add(z);
+
+            if (zoneCell.Value == null || !zones.Contains(zoneCell.Value.ToString() ?? ""))
+                zoneCell.Value = zones.Count > 0 ? zones[0] : "";
+
+            string selectedZone = zoneCell.Value?.ToString() ?? "";
+            ResetDistanceCellForZone(row, GetZoneInfo(ch, selectedZone));
+            SetCellsDisabledState(row, true);
+        }
+
+        private void HandleZoneCellChanged(DataGridViewRow row)
+        {
+            string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            string selectedZone = row.Cells["colZoneId"].Value?.ToString() ?? "";
+            ResetDistanceCellForZone(row, GetZoneInfo(ch, selectedZone));
+            SetCellsDisabledState(row, true);
+        }
+
+        private void ResetDistanceCellForZone(DataGridViewRow row, ZoneInfo? zoneInfo)
+        {
+            if (zoneInfo == null) return;
+
+            row.Cells["colStart"].Value = zoneInfo.StartPoint.ToString("0.##");
+            row.Cells["colEnd"].Value = zoneInfo.EndPoint.ToString("0.##");
+            row.Cells["colDistance"].Value = "";
+            row.Cells["colDistance"].ToolTipText = $"Enter point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
+            row.Cells["colDistance"].Style.BackColor = Color.White;
+            row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
+        }
+
+        private void HandleDistanceCellChanged(DataGridViewRow row)
+        {
+            string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
+            string selectedZone = row.Cells["colZoneId"].Value?.ToString() ?? "";
+            var zoneInfo = GetZoneInfo(ch, selectedZone);
+            string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
+
+            if (string.IsNullOrEmpty(distStr))
             {
-                string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                string selectedZone = row.Cells["colZoneId"].Value?.ToString() ?? "";
-                var zoneInfo = GetZoneInfo(ch, selectedZone);
+                row.Cells["colDistance"].Style.BackColor = Color.White;
+                row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
                 if (zoneInfo != null)
-                {
-                    row.Cells["colStart"].Value = zoneInfo.StartPoint.ToString("0.##");
-                    row.Cells["colEnd"].Value = zoneInfo.EndPoint.ToString("0.##");
-                    row.Cells["colDistance"].Value = "";
                     row.Cells["colDistance"].ToolTipText = $"Enter point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
-                    row.Cells["colDistance"].Style.BackColor = Color.White;
-                    row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
-                }
-
-                SetCellsDisabledState(row, true);
+                return;
             }
-            // Handle Distance Point edit -> validate against Start and End boundaries
-            else if (e.ColumnIndex == dgvAtpTable.Columns["colDistance"]?.Index)
+
+            if (zoneInfo == null || !double.TryParse(distStr, out double dist))
+                return;
+
+            bool outOfRange = dist < zoneInfo.StartPoint || dist > zoneInfo.EndPoint;
+            row.Cells["colDistance"].Style.BackColor = outOfRange ? Color.FromArgb(255, 235, 235) : Color.White;
+            row.Cells["colDistance"].Style.ForeColor = outOfRange ? Color.DarkRed : dgvAtpTable.ForeColor;
+            row.Cells["colDistance"].ToolTipText = outOfRange
+                ? $"⚠ Point {dist}m is outside zone range ({zoneInfo.StartPoint:0.##}m – {zoneInfo.EndPoint:0.##}m)"
+                : $"Valid point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
+        }
+
+        private void HandleManualTemperatureCellChanged(DataGridViewRow row)
+        {
+            string microVal = row.Cells["colMicroTemp"].Value?.ToString()?.Trim() ?? "";
+            string fibreVal = row.Cells["colFibreTemp"].Value?.ToString()?.Trim() ?? "";
+
+            if (double.TryParse(microVal, out double microTemp) &&
+                double.TryParse(fibreVal, out double fibreTemp))
             {
-                string ch = row.Cells["colChannelId"].Value?.ToString() ?? "";
-                string selectedZone = row.Cells["colZoneId"].Value?.ToString() ?? "";
-                var zoneInfo = GetZoneInfo(ch, selectedZone);
-                string distStr = row.Cells["colDistance"].Value?.ToString()?.Trim() ?? "";
-
-                if (string.IsNullOrEmpty(distStr))
-                {
-                    row.Cells["colDistance"].Style.BackColor = Color.White;
-                    row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
-                    if (zoneInfo != null)
-                    {
-                        row.Cells["colDistance"].ToolTipText = $"Enter point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
-                    }
-                }
-                else if (zoneInfo != null && double.TryParse(distStr, out double dist))
-                {
-                    if (dist < zoneInfo.StartPoint || dist > zoneInfo.EndPoint)
-                    {
-                        row.Cells["colDistance"].Style.BackColor = Color.FromArgb(255, 235, 235);
-                        row.Cells["colDistance"].Style.ForeColor = Color.DarkRed;
-                        row.Cells["colDistance"].ToolTipText = $"⚠ Point {dist}m is outside zone range ({zoneInfo.StartPoint:0.##}m – {zoneInfo.EndPoint:0.##}m)";
-                    }
-                    else
-                    {
-                        row.Cells["colDistance"].Style.BackColor = Color.White;
-                        row.Cells["colDistance"].Style.ForeColor = dgvAtpTable.ForeColor;
-                        row.Cells["colDistance"].ToolTipText = $"Valid point between {zoneInfo.StartPoint:0.##}m and {zoneInfo.EndPoint:0.##}m";
-                    }
-                }
-            }
-            // Recalculate Difference and Pass/Fail if temperatures are edited manually
-            else if (e.ColumnIndex == dgvAtpTable.Columns["colMicroTemp"]?.Index || e.ColumnIndex == dgvAtpTable.Columns["colFibreTemp"]?.Index)
-            {
-                string microVal = row.Cells["colMicroTemp"].Value?.ToString()?.Trim() ?? "";
-                string fibreVal = row.Cells["colFibreTemp"].Value?.ToString()?.Trim() ?? "";
-
-                bool hasMicro = double.TryParse(microVal, out double microTemp);
-                bool hasFibre = double.TryParse(fibreVal, out double fibreTemp);
-
-                if (hasMicro && hasFibre)
-                {
-                    double diff = Math.Abs(microTemp - fibreTemp);
-                    row.Cells["colDifference"].Value = diff.ToString("F2");
-
-                    bool isPass = diff <= _tolerance;
-                    row.Cells["colPassFail"].Value = isPass ? "PASS" : "FAIL";
-                    row.Cells["colPassFail"].Style.ForeColor = isPass ? PassColor : FailColor;
-                    row.Cells["colPassFail"].Style.Font = new Font(dgvAtpTable.Font, FontStyle.Bold);
-                }
+                ApplyPassFailToRow(row, microTemp, fibreTemp);
             }
         }
 
@@ -1270,7 +1327,7 @@ namespace FRCM.View
             }
         }
 
-        private void ExportToCsv()
+        private void ExportToPdf()
         {
             if (dgvAtpTable.Rows.Count == 0 || (dgvAtpTable.Rows.Count == 1 && dgvAtpTable.Rows[0].IsNewRow))
             {
@@ -1280,49 +1337,157 @@ namespace FRCM.View
 
             using var sfd = new SaveFileDialog
             {
-                Filter = "CSV Files (*.csv)|*.csv|All Files (*.*)|*.*",
-                FileName = $"ATP_Report_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+                Filter = "PDF Files (*.pdf)|*.pdf",
+                FileName = $"ATP_Report_{DateTime.Now:yyyyMMdd_HHmmss}.pdf",
                 Title = "Export ATP Records"
             };
 
-            if (sfd.ShowDialog(this) == DialogResult.OK)
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+            try
             {
-                try
-                {
-                    var sb = new StringBuilder();
+                var doc = BuildAtpPdfDocument();
+                var renderer = new MigraDoc.Rendering.PdfDocumentRenderer { Document = doc };
+                renderer.RenderDocument();
+                renderer.PdfDocument.Save(sfd.FileName);
 
-                    // Header (excluding the Action button column)
-                    var headers = new List<string> { "\"#\"" };
-                    foreach (DataGridViewColumn col in dgvAtpTable.Columns)
-                    {
-                        if (col.Name == "colAction") continue;
-                        headers.Add($"\"{col.HeaderText}\"");
-                    }
-                    sb.AppendLine(string.Join(",", headers));
-
-                    // Rows
-                    int rNum = 1;
-                    foreach (DataGridViewRow row in dgvAtpTable.Rows)
-                    {
-                        if (row.IsNewRow) continue;
-                        var cells = new List<string> { $"\"{rNum++}\"" };
-                        foreach (DataGridViewColumn col in dgvAtpTable.Columns)
-                        {
-                            if (col.Name == "colAction") continue;
-                            string val = row.Cells[col.Index].Value?.ToString() ?? "";
-                            cells.Add($"\"{val.Replace("\"", "\"\"")}\"");
-                        }
-                        sb.AppendLine(string.Join(",", cells));
-                    }
-
-                    File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
-                    MessageBox.Show($"Report exported successfully to:\n{sfd.FileName}", "Export Successful", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Failed to export report:\n\n{ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
+                MessageBox.Show($"Report exported successfully to:\n{sfd.FileName}", "Export Successful", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Failed to export report:\n\n{ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private MigraDoc.DocumentObjectModel.Document BuildAtpPdfDocument()
+        {
+            var doc = new MigraDoc.DocumentObjectModel.Document();
+            doc.Info.Title = "ATP Report";
+            doc.Styles["Normal"]!.Font.Name = "Arial";
+            doc.Styles["Normal"]!.Font.Size = 8;
+
+            var section = ConfigureAtpPdfSection(doc);
+            var title = section.AddParagraph("ATP – Acceptance Test Procedure Report");
+            title.Format.Font.Size = 14;
+            title.Format.Font.Bold = true;
+            title.Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(8);
+
+            var columns = GetAtpPdfColumns();
+            var table = CreateAtpPdfTable(section, columns);
+            PopulateAtpPdfRows(table, columns);
+            return doc;
+        }
+
+        private static MigraDoc.DocumentObjectModel.Section ConfigureAtpPdfSection(MigraDoc.DocumentObjectModel.Document doc)
+        {
+            var section = doc.AddSection();
+            section.PageSetup = doc.DefaultPageSetup.Clone();
+            section.PageSetup.PageFormat = MigraDoc.DocumentObjectModel.PageFormat.A4;
+            section.PageSetup.Orientation = MigraDoc.DocumentObjectModel.Orientation.Landscape;
+            section.PageSetup.LeftMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.2);
+            section.PageSetup.RightMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.2);
+            section.PageSetup.TopMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
+            section.PageSetup.BottomMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(3.5);
+            section.PageSetup.FooterDistance = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(0.8);
+
+            // Bottom-left sign-off labels: values are filled in by hand after printing
+            foreach (var label in new[] { "Date:", "Tested by:", "Approved by:" })
+            {
+                var signLine = section.Footers.Primary.AddParagraph(label);
+                signLine.Format.Alignment = MigraDoc.DocumentObjectModel.ParagraphAlignment.Left;
+                signLine.Format.Font.Size = 10;
+                signLine.Format.Font.Bold = true;
+                signLine.Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(10);
+            }
+
+            return section;
+        }
+
+        private static List<(string Header, string? ColName, double WidthCm)> GetAtpPdfColumns()
+        {
+            // Same columns as the on-screen table (without the Action button)
+            return new List<(string Header, string? ColName, double WidthCm)>
+            {
+                ("#", null, 1.0),
+                ("Port", "colPort", 2.2),
+                ("Channel", "colChannelId", 3.0),
+                ("Zone", "colZoneId", 3.0),
+                ("Start (m)", "colStart", 2.2),
+                ("End (m)", "colEnd", 2.2),
+                ("Distance Point (m)", "colDistance", 2.8),
+                ("MC Temp (°C)", "colMicroTemp", 2.6),
+                ("Fibre Temp (°C)", "colFibreTemp", 2.6),
+                ("Diff (°C)", "colDifference", 2.2),
+                ("Status", "colPassFail", 3.2)
+            };
+        }
+
+        private static MigraDoc.DocumentObjectModel.Tables.Table CreateAtpPdfTable(
+            MigraDoc.DocumentObjectModel.Section section,
+            List<(string Header, string? ColName, double WidthCm)> columns)
+        {
+            var table = section.AddTable();
+            table.Borders.Width = 0.5;
+            table.Borders.Color = MigraDoc.DocumentObjectModel.Colors.Gray;
+            table.Format.Alignment = MigraDoc.DocumentObjectModel.ParagraphAlignment.Center;
+
+            foreach (var c in columns)
+            {
+                table.AddColumn(MigraDoc.DocumentObjectModel.Unit.FromCentimeter(c.WidthCm));
+            }
+
+            var header = table.AddRow();
+            header.HeadingFormat = true; // repeat header on every page
+            header.Format.Font.Bold = true;
+            header.Shading.Color = new MigraDoc.DocumentObjectModel.Color(241, 243, 245);
+            header.VerticalAlignment = MigraDoc.DocumentObjectModel.Tables.VerticalAlignment.Center;
+            header.Height = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(0.9);
+            header.HeightRule = MigraDoc.DocumentObjectModel.Tables.RowHeightRule.AtLeast;
+            for (int i = 0; i < columns.Count; i++)
+            {
+                header.Cells[i].AddParagraph(columns[i].Header);
+            }
+
+            return table;
+        }
+
+        private void PopulateAtpPdfRows(
+            MigraDoc.DocumentObjectModel.Tables.Table table,
+            List<(string Header, string? ColName, double WidthCm)> columns)
+        {
+            int rNum = 1;
+            foreach (DataGridViewRow gridRow in dgvAtpTable.Rows)
+            {
+                if (gridRow.IsNewRow) continue;
+
+                var pdfRow = table.AddRow();
+                pdfRow.VerticalAlignment = MigraDoc.DocumentObjectModel.Tables.VerticalAlignment.Center;
+                pdfRow.Height = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(0.8); // roomy rows
+                pdfRow.HeightRule = MigraDoc.DocumentObjectModel.Tables.RowHeightRule.AtLeast;
+
+                for (int i = 0; i < columns.Count; i++)
+                {
+                    string text = columns[i].Header == "#"
+                        ? rNum.ToString()
+                        : gridRow.Cells[columns[i].ColName!].Value?.ToString() ?? "";
+
+                    var para = pdfRow.Cells[i].AddParagraph(text);
+                    if (columns[i].ColName == "colPassFail")
+                        ApplyPdfStatusStyle(para, text);
+                }
+                rNum++;
+            }
+        }
+
+        private static void ApplyPdfStatusStyle(MigraDoc.DocumentObjectModel.Paragraph para, string text)
+        {
+            para.Format.Font.Bold = true;
+            if (text == "PASS")
+                para.Format.Font.Color = new MigraDoc.DocumentObjectModel.Color(40, 167, 69);
+            else if (text == "FAIL" || text == "ERROR")
+                para.Format.Font.Color = new MigraDoc.DocumentObjectModel.Color(220, 53, 69);
+            else if (text == "NO FIBRE DATA")
+                para.Format.Font.Color = new MigraDoc.DocumentObjectModel.Color(255, 140, 0);
         }
     }
 }

@@ -230,8 +230,8 @@ namespace FRCM
             btnRead.Click += BtnRead_Click;
             btnApply.Click += BtnApply_Click;
 
-            // Admin guard: disable Apply for non-admin users
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            // Admin & Manufacturer guard: disable Apply for non-admin/non-mfg users
+            if (!CanConfigure())
             {
                 btnApply.Enabled = false;
             }
@@ -273,11 +273,15 @@ namespace FRCM
             // Retrieve from central configuration service
             return _configurationService.GetChannelConfig(_channelName);
         }
+        private bool CanConfigure() =>
+            _loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+            _loginRole.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase);
+
         private void LoadChannelData()
         {
             if (dataGridViewChannel == null) return;
             var info = GetInfo();
-            bool isAdmin = _loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase);
+            bool canConfigure = CanConfigure();
 
             dataGridViewChannel.Rows[ROW_CHANNEL_NAME].Cells[1].Value = _channelName;
 
@@ -301,10 +305,10 @@ namespace FRCM
             }
 
 
-            dataGridViewChannel.Rows[ROW_NUMBER_OF_ZONES].Cells[1].ReadOnly = !isAdmin;
+            dataGridViewChannel.Rows[ROW_NUMBER_OF_ZONES].Cells[1].ReadOnly = !canConfigure;
             dataGridViewChannel.Rows[ROW_NUMBER_OF_ZONES].Cells[1].Style.BackColor =
-                isAdmin ? Color.White : Color.LightGray;
-            dataGridViewChannel.Rows[ROW_ENABLE_CHANNEL].Cells[1].ReadOnly = !isAdmin;
+                canConfigure ? Color.White : Color.LightGray;
+            dataGridViewChannel.Rows[ROW_ENABLE_CHANNEL].Cells[1].ReadOnly = !canConfigure;
             UpdateUIBasedOnEnable();
         }
         internal void SaveToStaged()
@@ -451,7 +455,7 @@ namespace FRCM
         {
             if (dataGridViewChannel == null || btnApply == null) return;
 
-            btnApply.Enabled = true;
+            btnApply.Enabled = CanConfigure();
         }
 
         private async void BtnRead_Click(object? sender, EventArgs e)
@@ -460,9 +464,9 @@ namespace FRCM
         }
         private async void BtnApply_Click(object? sender, EventArgs e)
         {
-            if (!_loginRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            if (!CanConfigure())
             {
-                MessageBox.Show("Access Denied. Only Admin users can modify channel configuration.",
+                MessageBox.Show("Access Denied. Only Admin and Manufacturer users can modify channel configuration.",
                     "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }

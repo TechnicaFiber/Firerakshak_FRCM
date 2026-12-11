@@ -8,8 +8,7 @@ namespace FRCM
     {
         private TextBox? txtUsername;
         private TextBox? txtPassword;
-        private Button? btnAdmin;
-        private Button? btnUser;
+        private ComboBox? cmbRole;
         private Button? btnOK;
         private Button? btnCancel;
         private Label? lblUsername;
@@ -101,21 +100,16 @@ namespace FRCM
                 Margin = new Padding(0, 8, 10, 8)
             };
 
-            var rolePanel = new FlowLayoutPanel
+            cmbRole = new ComboBox
             {
-                AutoSize = true,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Anchor = AnchorStyles.Left, // Align buttons to the left of their cell
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = textFont,
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(220, 32),
                 Margin = new Padding(0, 5, 0, 5)
             };
-
-            // Use same min-width (e.g. 100) for Admin/User
-            btnAdmin = CreateButton("Admin", BtnAdmin_Click, 100);
-            btnUser = CreateButton("User", BtnUser_Click, 100);
-
-            rolePanel.Controls.Add(btnAdmin);
-            rolePanel.Controls.Add(btnUser);
+            cmbRole.Items.AddRange(new object[] { "Manufacturer", "Admin", "User" });
+            cmbRole.SelectedIndexChanged += CmbRole_SelectedIndexChanged;
 
             // ===== USERNAME =====
             lblUsername = new Label
@@ -131,7 +125,7 @@ namespace FRCM
             {
                 Enabled = false,
                 Font = textFont,
-                Dock = DockStyle.Fill, // Stretch to match the width of buttons
+                Dock = DockStyle.Fill, // Stretch to match the width of dropdown
                 MinimumSize = new Size(220, 32),
                 Margin = new Padding(0, 5, 0, 5),
                 MaxLength = 50
@@ -152,7 +146,7 @@ namespace FRCM
                 Enabled = false,
                 Font = textFont,
                 PasswordChar = '*',
-                Dock = DockStyle.Fill, // Stretch to match the width of buttons
+                Dock = DockStyle.Fill, // Stretch to match the width of dropdown
                 MinimumSize = new Size(220, 32),
                 Margin = new Padding(0, 5, 0, 5),
                 MaxLength = 128
@@ -174,16 +168,14 @@ namespace FRCM
             buttonPanel.Controls.Add(btnOK);
             buttonPanel.Controls.Add(btnCancel);
 
-
             // ===== ADD CONTROLS =====
             contentPanel.Controls.Add(lblRole, 0, 0);
-            contentPanel.Controls.Add(rolePanel, 1, 0);
+            contentPanel.Controls.Add(cmbRole, 1, 0);
             contentPanel.Controls.Add(lblUsername, 0, 1);
             contentPanel.Controls.Add(txtUsername, 1, 1);
             contentPanel.Controls.Add(lblPassword, 0, 2);
             contentPanel.Controls.Add(txtPassword, 1, 2);
             contentPanel.Controls.Add(buttonPanel, 1, 3); // Placed in Column 1 to align with inputs
-            // contentPanel.SetColumnSpan(buttonPanel, 2); // Removed column span to keep it in Column 1
 
             mainPanel.Controls.Add(lblCompany, 0, 0);
             mainPanel.Controls.Add(contentPanel, 0, 1);
@@ -211,20 +203,13 @@ namespace FRCM
             return btn;
         }
 
-        private void BtnAdmin_Click(object? sender, EventArgs e)
+        private void CmbRole_SelectedIndexChanged(object? sender, EventArgs e)
         {
-            selectedRole = "Admin";
-            EnableLoginFields();
-            btnAdmin!.BackColor = Color.LightGreen;
-            btnUser!.BackColor = Color.LightGray;
-        }
-
-        private void BtnUser_Click(object? sender, EventArgs e)
-        {
-            selectedRole = "User";
-            EnableLoginFields();
-            btnUser!.BackColor = Color.LightGreen;
-            btnAdmin!.BackColor = Color.LightGray;
+            if (cmbRole?.SelectedItem != null)
+            {
+                selectedRole = cmbRole.SelectedItem.ToString() ?? "";
+                EnableLoginFields();
+            }
         }
 
         private void EnableLoginFields()
@@ -249,9 +234,9 @@ namespace FRCM
 
         private void ValidateCredentials()
         {
-            if (string.IsNullOrEmpty(selectedRole))
+            if (string.IsNullOrEmpty(selectedRole) || cmbRole?.SelectedIndex < 0)
             {
-                MessageBox.Show("Please select a role first (Admin/User)!", "Info",
+                MessageBox.Show("Please select a role first (Manufacturer / Admin / User)!", "Info",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
